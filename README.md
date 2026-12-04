@@ -1,4 +1,4 @@
-# ПУЛЬС — новости на слух (MVP 0.4)
+# ПУЛЬС — новости на слух (MVP 0.4.1)
 
 Frontend: Svelte 5 + TypeScript + Vite. Nginx отдает собранный интерфейс и проксирует /api во временный DEV API (Python/FastAPI). БД пока не нужна.
 
@@ -85,7 +85,25 @@ npm run check
 npm run build
 ```
 
-Vite проксирует /api на localhost:8000. Для тестов API: в backend установить httpx и выполнить NEWS_DATA_DIR=$(mktemp -d) python -m unittest -v test_api. Зависимости пока описаны диапазонами; lockfile frontend следует зафиксировать после первой успешной установки.
+Vite проксирует /api на localhost:8000. Для тестов API: в backend установить httpx и выполнить NEWS_DATA_DIR=$(mktemp -d) python -m unittest -v test_api. Версия svelte-check зафиксирована на 4.7.8; остальные зависимости пока заданы диапазонами. Lockfile frontend следует зафиксировать после первой успешной установки.
+
+## Диагностика сборки frontend (MVP 0.4.1)
+
+На DEV при первой сборке MVP 0.4 проверка svelte-check завершилась ошибкой «No Svelte configuration found in vite config» во всех восьми компонентах. Добавлен единый frontend/svelte.config.js с vitePreprocess, явно указанный в Vite и в команде npm run check. Версия svelte-check зафиксирована на 4.7.8 с поддержкой --config. Docker выводит версии установленных инструментов и отдельно выполняет проверку и компиляцию. Проверки не отключены.
+
+Для получения исправления из Git выполнить из корня проекта:
+
+```bash
+bash update_dev.sh
+```
+
+При повторном сбое вывести отдельный журнал сборки frontend:
+
+```bash
+docker compose -p work-web-news --progress plain build web 2>&1 | tee /tmp/news-web-build.log
+```
+
+Сохранять полный текст ошибок проверки. Не отключать svelte-check и не удалять volume. Фактическую успешную сборку исправления необходимо подтвердить на DEV.
 
 ## Интеграция
 
