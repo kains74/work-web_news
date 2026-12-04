@@ -4,8 +4,9 @@ export interface PlayerState {
   items: News[]; index: number; playing: boolean; paused: boolean;
   progress: number; speed: number; status: string;
 }
+const DEFAULT_SPEED = 1;
 export function createPlayer() {
-  const store = writable<PlayerState>({items: [], index: 0, playing: false, paused: false, progress: 0, speed: 1, status: 'Пусто'});
+  const store = writable<PlayerState>({items: [], index: 0, playing: false, paused: false, progress: 0, speed: DEFAULT_SPEED, status: 'Пусто'});
   const patch = (value: Partial<PlayerState>) => store.update(s => ({...s, ...value}));
   let generation = 0, audio: HTMLAudioElement | null = null, utterance: SpeechSynthesisUtterance | null = null;
   function stopMedia() {
@@ -17,6 +18,10 @@ export function createPlayer() {
   }
   function setQueue(items: News[]) {
     stopMedia(); patch({items, index:0, progress:0, status:items.length?'Готово':'Пусто'});
+  }
+  function reset() {
+    setQueue([]);
+    patch({speed: DEFAULT_SPEED});
   }
   function syncQueue(items: News[]) {
     const previous=get(store), id=previous.items[previous.index]?.id;
@@ -62,5 +67,5 @@ export function createPlayer() {
   function listen(id:number){const s=get(store),i=s.items.findIndex(n=>n.id===id);if(i<0)return;if(i===s.index&&(s.playing||s.paused))toggle();else{select(i);start();}}
   function speed(value:number){if(![1,1.25,1.5,2].includes(value))return;patch({speed:value});if(audio)audio.playbackRate=value;else if(utterance){const s=get(store);if(s.playing)start();else if(s.paused){select(s.index);}}}
   function stop(){stopMedia();patch({progress:0,status:get(store).items.length?'Готово':'Пусто'});}
-  return {subscribe:store.subscribe,setQueue,syncQueue,toggle,move,listen,speed,stop};
+  return {subscribe:store.subscribe,setQueue,reset,syncQueue,toggle,move,listen,speed,stop};
 }

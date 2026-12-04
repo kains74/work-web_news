@@ -1,4 +1,4 @@
-# ПУЛЬС — новости на слух (MVP 0.4.2)
+# ПУЛЬС — новости на слух (MVP 0.4.3)
 
 Frontend: Svelte 5 + TypeScript + Vite. Nginx отдает собранный интерфейс и проксирует /api во временный DEV API (Python/FastAPI). БД пока не нужна.
 

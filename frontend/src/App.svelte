@@ -46,7 +46,7 @@
   async function handleError(e:unknown){
     error=message(e);
     if(e instanceof ApiError&&e.status===401){
-      ++revision;player.setQueue([]);items=[];sources=[];users=[];favoriteIds=[];modal?.close();loading=false;
+      ++revision;player.reset();items=[];sources=[];users=[];favoriteIds=[];modal?.close();loading=false;
       try{session=await api.session();}catch{session=null;}
       error='Сессия завершена. Войдите в систему повторно.';
     }
@@ -59,13 +59,13 @@
   }
   async function login(name:string,password:string){
     if(busy||!session)return;busy=true;error='';
-    try{session=await api.login(name,password,session.csrf);await load('feed',session.today,'replace');}
+    try{session=await api.login(name,password,session.csrf);player.reset();await load('feed',session.today,'replace');}
     catch(e){error=message(e);if(e instanceof ApiError&&e.status===403){try{session=await api.session();}catch{session=null;}}}
     finally{busy=false;}
   }
   async function logout(){
     if(busy||!session)return;busy=true;
-    try{session=await api.logout(session.csrf);++revision;player.setQueue([]);items=[];sources=[];users=[];favoriteIds=[];modal?.close();error='';notice='';loading=false;forbidden=false;history.replaceState(null,'',location.pathname);}
+    try{session=await api.logout(session.csrf);++revision;player.reset();items=[];sources=[];users=[];favoriteIds=[];modal?.close();error='';notice='';loading=false;forbidden=false;history.replaceState(null,'',location.pathname);}
     catch(e){await handleError(e);}
     finally{busy=false;}
   }
@@ -73,7 +73,7 @@
   async function goToday(){
     if(busy)return;
     const p=page;
-    try{session=await api.session();if(session.role)await load(p,session.today);else{player.setQueue([]);items=[];sources=[];}}
+    try{session=await api.session();if(session.role)await load(p,session.today);else{player.reset();items=[];sources=[];}}
     catch(e){await handleError(e);}
   }
   function react(id:number,r:Reaction){reactions={...reactions,[id]:reactions[id]===r?undefined:r};}

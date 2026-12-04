@@ -56,7 +56,7 @@
         <div class="timeline"><progress max="100" value={player.progress} aria-label="Прогресс"></progress><small>{player.status}</small></div>
       </div>
       <select aria-label="Скорость" disabled={!current} value={player.speed} on:change={e=>onSpeed(Number(e.currentTarget.value))}>
-        <option value="1">1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option>
+        <option value={1}>1×</option><option value={1.25}>1,25×</option><option value={1.5}>1,5×</option><option value={2}>2×</option>
       </select>
     </section>
     {#if page==='favorites'}
