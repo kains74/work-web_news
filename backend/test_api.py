@@ -13,6 +13,7 @@ class ApiTests(unittest.TestCase):
         storage.DATA_DIR = Path(self.tmp.name)
         os.environ["ADMIN_PASSWORD"] = "test-admin"
         os.environ["USER_PASSWORD"] = "test-user"
+        os.environ["SERVER_ADMIN_PASSWORD"] = "test-server-admin-long"
         self.admin, self.user = TestClient(app), TestClient(app)
     def tearDown(self):
         self.admin.close()
@@ -49,5 +50,30 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.admin.get("/api/sources").json()["items"][0]["enabled"])
         self.assertEqual(self.admin.post("/api/logout", json={}, headers=h).status_code, 200)
         self.assertEqual(self.admin.get("/api/sources").status_code, 401)
+    def test_users_favorites_and_server_role(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        ah, uh = {"X-CSRF-Token": a["csrf"]}, {"X-CSRF-Token": u["csrf"]}
+        self.assertEqual(self.user.get("/api/users").status_code, 403)
+        self.assertEqual(self.admin.get("/api/server/update").status_code, 403)
+        self.assertEqual(self.admin.post("/api/server/update", json={}, headers=ah).status_code, 403)
+        self.assertEqual(self.admin.post("/api/users", json={"login":"other-server","role":"ServerAdmin","password":"password-long-123"}, headers=ah).status_code, 403)
+        created = self.admin.post("/api/users", json={"login":"reader","role":"User","password":"password-long-123"}, headers=ah)
+        self.assertEqual(created.status_code, 200)
+        self.assertNotIn("password_hash", created.json()["item"])
+        items = self.user.get("/api/news").json()["items"]
+        news_id = items[0]["id"]
+        self.assertEqual(self.user.post(f"/api/favorites/{news_id}",json={"enabled":True},headers=uh).status_code,200)
+        self.assertEqual([n["id"] for n in self.user.get("/api/favorites").json()["items"]],[news_id])
+        self.assertEqual(self.admin.get("/api/favorites").json()["items"],[])
+        self.assertEqual(self.user.post(f"/api/favorites/{news_id}",json={"enabled":False},headers=uh).status_code,200)
+        self.assertEqual(self.user.get("/api/favorites").json()["items"],[])
+        user_id=u["user"]["id"]
+        self.assertEqual(self.admin.post(f"/api/users/{user_id}",json={"role":"User","enabled":False},headers=ah).status_code,200)
+        self.assertEqual(self.user.get("/api/news").status_code,401)
+        with TestClient(app) as server:
+            s=self.login(server,"ServerAdmin","test-server-admin-long")
+            self.assertEqual(server.get("/api/server/update").status_code,200)
+            self.assertEqual(server.post(f"/api/users/{s['user']['id']}",json={"role":"User","enabled":True},headers={"X-CSRF-Token":s["csrf"]}).status_code,409)
 if __name__ == "__main__":
     unittest.main()

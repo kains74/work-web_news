@@ -1,9 +1,19 @@
-export type Role = 'Admin' | 'User';
-export type Page = 'feed' | 'manage' | 'sources';
+export type Role = 'Admin' | 'User' | 'ServerAdmin';
+export type Page = 'feed' | 'manage' | 'sources' | 'favorites' | 'users' | 'server';
 export type NewsStatus = 'pending' | 'published' | 'withdrawn';
 export type Reaction = 'like' | 'dislike';
 export type Operation = 'publish' | 'withdraw';
-export interface Session { role: Role | null; csrf: string; today: string }
+export interface Account { id: string; login: string; role: Role; enabled: boolean; created_at: string }
+export interface Session { role: Role | null; user: Account | null; csrf: string; today: string }
+export interface UserCreate { login: string; role: Role; password: string }
+export interface UserEdit { role: Role; enabled: boolean; password?: string }
+export interface FavoriteResult { items: News[]; favorite_ids: number[] }
+export interface UpdateStatus {
+  available: boolean; state: 'idle'|'queued'|'running'|'success'|'failed';
+  percent: number; stage: string; log: string; started_at: string|null; finished_at: string|null;
+  components: {name:string;status:'pending'|'running'|'done'|'failed'}[];
+}
+export const roleLabels:Record<Role,string>={User:'Пользователь',Admin:'Администратор',ServerAdmin:'Администратор сервера'};
 export interface News {
   id: number; date: string; title: string; source: string; time: string;
   text: string; audio_url: string | null; status: NewsStatus; published_at: string | null;

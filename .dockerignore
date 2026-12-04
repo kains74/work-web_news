@@ -6,3 +6,7 @@
 **/__pycache__
 **/.venv
 backend/dev-data
+
+.update-state
+.update.lock
+*.tar.gz

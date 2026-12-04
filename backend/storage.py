@@ -117,3 +117,8 @@ def change_source(source_id, enabled):
         row["enabled"] = enabled
         atomic_write(path, rows)
         return row
+
+def published_news():
+    with locked("news") as path:
+        return sorted([n for n in read_rows(path, default_news) if n["status"] == "published"],
+                      key=lambda n: (n["date"], n["time"], n["id"]), reverse=True)

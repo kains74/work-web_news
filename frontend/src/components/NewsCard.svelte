@@ -7,13 +7,16 @@
   export let playing=false;
   export let reaction:Reaction|undefined=undefined;
   export let busy=false;
+  export let favorite=false;
+  export let showDate=false;
+  export let onFavorite:(news:News)=>void;
   export let onOpen:(news:News)=>void;
   export let onListen:(id:number)=>void;
   export let onReact:(id:number,reaction:Reaction)=>void;
   export let onModerate:(news:News,operation:Operation)=>void;
 </script>
 <article class="news" class:current>
-  <div class="meta">{news.source} <span>·</span> {news.time}{#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{/if}</div>
+  <div class="meta">{news.source} <span>·</span> {#if showDate}{news.date.split('-').reverse().join('.')} <span>·</span> {/if}{news.time}{#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{:else}<button class="favorite-star" class:selected={favorite} disabled={busy} aria-label={favorite?'Убрать из избранного':'Добавить в избранное'} aria-pressed={favorite} title={favorite?'Убрать из избранного':'Добавить в избранное'} on:click={()=>onFavorite(news)}>{favorite?'★':'☆'}</button>{/if}</div>
   <button class="headline" on:click={()=>onOpen(news)}>{news.title}</button>
   <button class="excerpt" on:click={()=>onOpen(news)}>{news.text}</button>
   <div class="actions">

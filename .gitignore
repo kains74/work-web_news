@@ -8,3 +8,6 @@ __pycache__/
 .venv/
 backend/dev-data/
 *.tar.gz
+
+.update-state/
+.update.lock

@@ -7,11 +7,14 @@ services:
     environment:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
       USER_PASSWORD: "${USER_PASSWORD:?Set USER_PASSWORD}"
+      SERVER_ADMIN_PASSWORD: "${SERVER_ADMIN_PASSWORD:-}"
       NEWS_TIMEZONE: "${NEWS_TIMEZONE:-Asia/Yekaterinburg}"
       SESSION_SECRET: "${SESSION_SECRET:-}"
       COOKIE_SECURE: "${COOKIE_SECURE:-0}"
     volumes:
       - news_data:/var/lib/news
+      - ./.update-state/requests:/var/lib/news-update/requests
+      - ./.update-state/status:/var/lib/news-update/status:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).read()"]
       interval: 15s

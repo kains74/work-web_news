@@ -18,6 +18,13 @@ export function createPlayer() {
   function setQueue(items: News[]) {
     stopMedia(); patch({items, index:0, progress:0, status:items.length?'Готово':'Пусто'});
   }
+  function syncQueue(items: News[]) {
+    const previous=get(store), id=previous.items[previous.index]?.id;
+    const i=items.findIndex(n=>n.id===id);
+    if(i>=0){patch({items,index:i});return;}
+    stopMedia();
+    patch({items,index:Math.min(previous.index,Math.max(0,items.length-1)),progress:0,status:items.length?'Готово':'Пусто'});
+  }
   function select(index: number) {
     const s=get(store); if (!s.items.length) return;
     stopMedia(); patch({index:(index+s.items.length)%s.items.length, progress:0, status:'Готово'});
@@ -55,5 +62,5 @@ export function createPlayer() {
   function listen(id:number){const s=get(store),i=s.items.findIndex(n=>n.id===id);if(i<0)return;if(i===s.index&&(s.playing||s.paused))toggle();else{select(i);start();}}
   function speed(value:number){if(![1,1.25,1.5,2].includes(value))return;patch({speed:value});if(audio)audio.playbackRate=value;else if(utterance){const s=get(store);if(s.playing)start();else if(s.paused){select(s.index);}}}
   function stop(){stopMedia();patch({progress:0,status:get(store).items.length?'Готово':'Пусто'});}
-  return {subscribe:store.subscribe,setQueue,toggle,move,listen,speed,stop};
+  return {subscribe:store.subscribe,setQueue,syncQueue,toggle,move,listen,speed,stop};
 }
