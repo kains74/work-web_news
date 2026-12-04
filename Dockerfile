@@ -7,5 +7,7 @@ RUN npm ls svelte @sveltejs/vite-plugin-svelte vite svelte-check typescript --de
 RUN npm run check
 RUN npm run build
 FROM nginx:alpine
-COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --chown=0:0 --chmod=0644 nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=frontend /build/dist /usr/share/nginx/html
+# Ensure Nginx workers can read static assets regardless of source umask.
+RUN find /usr/share/nginx/html -type d -exec chmod 0755 {} + && find /usr/share/nginx/html -type f -exec chmod 0644 {} + && nginx -t
