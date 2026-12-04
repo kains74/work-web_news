@@ -115,3 +115,8 @@
 .disable-source-form .withdraw-button{min-height:44px}
 @media(min-width:1051px){.source-table .source-name{min-width:160px;max-width:245px}.source-table .source-details{min-width:140px;max-width:230px}}
 @media(max-width:1050px){.source-table .source-details{grid-column:1/-1}.source-details-text{max-height:none}.source-table .source-name{max-width:100%}}
+
+/* MVP 0.5.3: manual source creation reuses the responsive source editor. */
+.source-panel .source-edit h2{overflow-wrap:anywhere}
+.source-panel .source-edit input[type=url]{min-width:0;max-width:100%}
+.source-panel .source-edit .check-row{font-weight:550}

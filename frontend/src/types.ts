@@ -22,6 +22,7 @@ export interface News {
 }
 export interface Source { id: number; name: string; url: string | null; details: string; enabled: boolean; priority: number; topics: string[]; authors: string[] }
 export interface SourceConfig { topics: string[]; authors: string[]; url?: string; details?: string }
+export interface SourceCreate { url: string; topics: string[]; authors: string[]; enabled: boolean; details: string }
 export const statusLabels: Record<NewsStatus, string> = {
   pending: 'На согласовании', published: 'Опубликована', withdrawn: 'Снята с публикации'
 };

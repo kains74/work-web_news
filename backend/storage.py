@@ -177,6 +177,31 @@ def safe_source_url(value):
     except ValueError:
         return None
 
+class DuplicateSource(Exception):
+    pass
+
+def source_url_key(value):
+    url = safe_source_url(value)
+    if url is None:
+        return None
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    port = parts.port or (443 if scheme == "https" else 80)
+    # Do not lowercase paths or queries: different feeds can share a host.
+    return (scheme, parts.hostname.lower(), port, parts.path or "/", parts.query, parts.fragment)
+
+def ensure_unique_source_url(rows, url, exclude_id=None):
+    key = source_url_key(url)
+    if key is None:
+        return
+    for row in rows:
+        if row["id"] == exclude_id:
+            continue
+        # Reserve legacy names that are URLs too, so existing articles keep
+        # their source association when an administrator edits a resource URL.
+        if key in (source_url_key(row["url"]), source_url_key(row["name"])):
+            raise DuplicateSource("Источник с таким URL уже существует или используется в прежних новостях")
+
 def validate_source_details(value):
     value = value.strip()
     if len(value) > 2000:
@@ -207,6 +232,27 @@ def get_sources():
     with locked("sources") as path:
         return read_sources(path)
 
+def create_source(url, topics, authors, enabled=True, details=""):
+    url = validate_source_url(url)
+    if not url:
+        raise ValueError("Укажите URL ресурса")
+    topics, authors = validate_labels(topics), validate_labels(authors)
+    details = validate_source_details(details)
+    if not enabled and not details:
+        raise ValueError("Укажите причину отключения в поле «Подробнее»")
+    with locked("sources") as path:
+        rows = read_sources(path)
+        if len(rows) >= 10000:
+            raise ValueError("Достигнуто максимальное количество источников")
+        ensure_unique_source_url(rows, url)
+        row = {"id": max((s["id"] for s in rows), default=0) + 1,
+               "name": url, "url": url, "enabled": enabled,
+               "priority": len(rows) + 1, "topics": topics, "authors": authors,
+               "details": details}
+        rows.append(row)
+        atomic_write(path, rows)
+        return row, rows
+
 def change_source(source_id, enabled, details=None):
     with locked("sources") as path:
         rows = read_sources(path)
@@ -231,7 +277,10 @@ def configure_source(source_id, topics, authors, url=None, details=None):
         if row is None:
             raise KeyError(source_id)
         if url is not None:
-            row["url"] = validate_source_url(url)
+            new_url = validate_source_url(url)
+            if new_url != row["url"]:
+                ensure_unique_source_url(rows, new_url, exclude_id=source_id)
+            row["url"] = new_url
         if details is not None:
             reason = validate_source_details(details)
             if not row["enabled"] and not reason:
@@ -255,11 +304,17 @@ def source_for(news, sources):
     source_id = news.get("source_id")
     if source_id is not None:
         return next((s for s in sources if s["id"] == source_id), None)
-    by_name = next((s for s in sources if normalized(s["name"]) == normalized(news.get("source"))), None)
-    if by_name:
-        return by_name
-    url = safe_source_url(news.get("source_url")) or safe_source_url(news.get("source"))
-    return next((s for s in sources if url and s["url"] == url), None)
+    # URL identity must preserve path/query case (e.g. /Feed vs /feed).
+    # Check the explicitly supplied URL first, then a legacy source URL.
+    for raw in (news.get("source_url"), news.get("source")):
+        key = source_url_key(raw)
+        if key is not None:
+            matched = next((s for s in sources if key in (source_url_key(s["url"]), source_url_key(s["name"]))), None)
+            if matched:
+                return matched
+    if source_url_key(news.get("source")) is not None:
+        return None
+    return next((s for s in sources if normalized(s["name"]) == normalized(news.get("source"))), None)
 
 def enrich_news(news, sources):
     row = dict(news)

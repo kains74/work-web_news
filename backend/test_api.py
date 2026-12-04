@@ -175,5 +175,53 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(storage.get_sources()[0]["details"],reason)
         self.assertEqual(self.admin.post(route,json={**config,"url":""},headers=ah).status_code,200)
         self.assertIsNone(storage.get_sources()[0]["url"])
+    def test_create_source_manual(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        ah, uh = {"X-CSRF-Token": a["csrf"]}, {"X-CSRF-Token": u["csrf"]}
+        route = "/api/sources"
+        before = self.admin.get(route).json()["items"]
+        news_before = self.user.get("/api/news").json()["items"]
+        payload = {"url":"https://example.org/Feed","topics":["Наука","Медицина"],"authors":["Автор"],"details":"Новый ресурс"}
+        self.assertEqual(self.user.post(route,json=payload,headers=uh).status_code,403)
+        self.assertEqual(self.admin.post(route,json=payload).status_code,403)
+        for invalid in (" ", "javascript:alert(1)", "https://", "https://user:pass@example.org"):
+            self.assertEqual(self.admin.post(route,json={**payload,"url":invalid},headers=ah).status_code,400)
+        self.assertEqual(self.admin.post(route,json={**payload,"topics":["Наука"," наука "]},headers=ah).status_code,400)
+        self.assertEqual(self.admin.post(route,json={**payload,"enabled":False,"details":" "},headers=ah).status_code,400)
+        self.assertEqual(self.admin.get(route).json()["items"],before)
+        result = self.admin.post(route,json=payload,headers=ah)
+        self.assertEqual(result.status_code,201)
+        row = result.json()["item"]
+        self.assertEqual(row["id"],max(s["id"] for s in before)+1)
+        self.assertEqual(row["priority"],len(before)+1)
+        self.assertEqual(row["name"],payload["url"])
+        self.assertEqual(row["url"],payload["url"])
+        self.assertEqual(row["topics"],payload["topics"])
+        self.assertEqual(row["authors"],payload["authors"])
+        self.assertEqual(row["details"],payload["details"])
+        self.assertTrue(row["enabled"])
+        self.assertEqual(result.json()["items"],before+[row])
+        self.assertEqual(storage.get_sources(),before+[row])
+        self.assertEqual(self.admin.post(route,json={**payload,"url":"https://EXAMPLE.org:443/Feed"},headers=ah).status_code,409)
+        self.assertEqual(self.admin.post("/api/sources/1/config",json={"topics":[],"authors":[],"url":payload["url"]},headers=ah).status_code,409)
+        self.assertEqual(self.admin.get(route).json()["items"],before+[row])
+        self.assertEqual(self.user.get("/api/news").json()["items"],news_before)
+        with TestClient(app) as server:
+            session = self.login(server,"ServerAdmin","test-server-admin-long")
+            result = server.post(route,json={"url":"https://example.org/feed","enabled":False,"details":"Проверка ресурса"},headers={"X-CSRF-Token":session["csrf"]})
+            self.assertEqual(result.status_code,201)
+            other = result.json()["item"]
+        self.assertFalse(other["enabled"])
+        self.assertEqual(other["topics"],[])
+        self.assertEqual(other["authors"],[])
+        self.assertEqual(other["id"],row["id"]+1)
+        self.assertEqual(storage.source_for({"source":"https://EXAMPLE.org:443/Feed"},storage.get_sources())["id"],row["id"])
+        self.assertEqual(storage.source_for({"source":"https://example.org/feed"},storage.get_sources())["id"],other["id"])
+        order = [row["id"]]+[s["id"] for s in before]+[other["id"]]
+        self.assertEqual(self.admin.post("/api/sources/order",json={"ids":order},headers=ah).status_code,200)
+        self.assertEqual([s["id"] for s in storage.get_sources()],order)
+        self.assertEqual(storage.get_sources()[0]["priority"],1)
+        self.assertEqual(storage.get_sources()[0]["url"],payload["url"])
 if __name__ == "__main__":
     unittest.main()

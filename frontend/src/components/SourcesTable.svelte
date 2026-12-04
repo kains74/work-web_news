@@ -1,15 +1,16 @@
 <script lang="ts">
-  import type { Source, SourceConfig } from '../types';
+  import type { Source, SourceConfig, SourceCreate } from '../types';
   import OrderedLabels from './OrderedLabels.svelte';
   import SourceLink from './SourceLink.svelte';
   export let sources:Source[]=[];
   export let busy=false;
+  export let onCreate:(body:SourceCreate)=>Promise<boolean>;
   export let onToggle:(source:Source,details?:string)=>Promise<boolean>;
   export let onReorder:(ids:number[])=>Promise<boolean>;
   export let onConfigure:(id:number,body:SourceConfig)=>Promise<boolean>;
-  let editing:Source|null=null, topics:string[]=[], authors:string[]=[], url='', details='';
+  let editing:Source|null=null, creating=false, enabled=true, topics:string[]=[], authors:string[]=[], url='', details='';
   let disabling:Source|null=null, disableReason='';
-  $: formOpen=!!editing||!!disabling;
+  $: formOpen=creating||!!editing||!!disabling;
   let globalTopics:string[]=[];
   function collectTopics(rows:Source[]){
     const seen=new Set<string>();const list:string[]=[];
@@ -18,11 +19,21 @@
   }
   $: globalTopics=collectTopics(sources);
   function open(source:Source){
-    editing=source;topics=[...source.topics];authors=[...source.authors];
+    creating=false;editing=source;enabled=source.enabled;topics=[...source.topics];authors=[...source.authors];
     url=source.url||'';details=source.details||'';
   }
+  function beginCreate(){
+    if(busy||formOpen)return;
+    creating=true;editing=null;enabled=true;topics=[];authors=[];url='';details='';
+  }
+  function cancelEdit(){creating=false;editing=null;}
   async function save(){
-    if(editing&&await onConfigure(editing.id,{topics,authors,url:url.trim(),details:details.trim()}))editing=null;
+    if(busy||(!enabled&&!details.trim()))return;
+    const fields={topics,authors,url:url.trim(),details:details.trim()};
+    if(creating){
+      if(!fields.url)return;
+      if(await onCreate({...fields,enabled}))cancelEdit();
+    }else if(editing&&await onConfigure(editing.id,fields))cancelEdit();
   }
   function toggle(source:Source){
     if(busy||formOpen)return;
@@ -41,19 +52,23 @@
   }
 </script>
 <section class="admin-panel source-panel">
-  <div class="panel-heading"><div><strong>Приоритеты источников</strong><small>Первый источник — самый приоритетный.</small></div></div>
-  {#if editing}
+  <div class="panel-heading"><div><strong>Приоритеты источников</strong><small>Первый источник — самый приоритетный. Всего: {sources.length}</small></div><button class="primary" type="button" disabled={busy||formOpen} on:click={beginCreate}>+ Добавить источник</button></div>
+  {#if creating||editing}
     <form class="user-form source-edit" on:submit|preventDefault={save}>
-      <h2>Настройка: {editing.name}</h2>
-      <label>URL ресурса<input type="url" maxlength="2048" placeholder="https://example.org/news" bind:value={url} disabled={busy}><small>Ссылка на сайт, канал или RSS-ленту. Если адрес неизвестен, оставьте поле пустым.</small></label>
-      <label>Подробнее<textarea rows="3" maxlength="2000" bind:value={details} required={!editing.enabled} disabled={busy} placeholder="Причина отключения источника"></textarea><small>{editing.enabled?'Последняя причина отключения или комментарий администратора.':'Укажите причину, по которой источник отключён.'}</small></label>
+      <h2>{creating?'Новый источник':'Настройка: '+(editing?.name||'')}</h2>
+      <label>URL ресурса<input type="url" maxlength="2048" placeholder="https://example.org/news" bind:value={url} required={creating} disabled={busy}><small>{creating?'Обязательный HTTP(S)-адрес сайта, канала или RSS-ленты. Он будет названием нового источника.':'Ссылка на сайт, канал или RSS-ленту. Если адрес неизвестен, оставьте поле пустым.'}</small></label>
+      {#if creating}
+        <label class="check-row"><input type="checkbox" bind:checked={enabled} disabled={busy}> Источник включён</label>
+        <small>Новый источник добавляется в конец списка. Его приоритет можно изменить стрелками после сохранения.</small>
+      {/if}
+      <label>Подробнее<textarea rows="3" maxlength="2000" bind:value={details} required={!enabled} disabled={busy} placeholder="Причина отключения источника"></textarea><small>{enabled?'Комментарий администратора (необязательно).':'Укажите причину, по которой источник отключён.'}</small></label>
       <div class="source-fields">
-        {#key editing.id}
+        {#key creating?'new':editing?.id}
           <OrderedLabels label="Тематики" values={topics} disabled={busy} onChange={v=>topics=v}/>
           <OrderedLabels label="Авторы" values={authors} disabled={busy} onChange={v=>authors=v}/>
         {/key}
       </div>
-      <div class="actions"><button class="primary" type="submit" disabled={busy||(!editing.enabled&&!details.trim())}>Сохранить</button><button type="button" disabled={busy} on:click={()=>editing=null}>Отмена</button></div>
+      <div class="actions"><button class="primary" type="submit" disabled={busy||(creating&&!url.trim())||(!enabled&&!details.trim())}>{creating?'Добавить источник':'Сохранить'}</button><button type="button" disabled={busy} on:click={cancelEdit}>Отмена</button></div>
     </form>
   {/if}
   {#if disabling}

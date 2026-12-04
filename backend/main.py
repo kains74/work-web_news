@@ -83,6 +83,13 @@ class SourceConfig(BaseModel):
     url: str | None = Field(default=None, max_length=2048)
     details: str | None = Field(default=None, max_length=2000)
 
+class SourceCreate(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+    topics: list[str] = Field(default_factory=list, max_length=100)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    enabled: StrictBool = True
+    details: str = Field(default="", max_length=2000)
+
 class SourceOrder(BaseModel):
     ids: list[int] = Field(max_length=10000)
 
@@ -130,6 +137,16 @@ def moderate(news_id: int, body: Moderation):
 def sources():
     return {"items": storage.get_sources()}
 
+@app.post("/api/sources", dependencies=[Depends(require_admin), Depends(csrf)], status_code=201)
+def source_create(body: SourceCreate):
+    try:
+        item, items = storage.create_source(body.url, body.topics, body.authors, body.enabled, body.details)
+        return {"item": item, "items": items}
+    except storage.DuplicateSource as exc:
+        raise HTTPException(409, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
 @app.post("/api/sources/{source_id}/status", dependencies=[Depends(require_admin), Depends(csrf)])
 def source_status(source_id: int, body: SourceChange):
     try:
@@ -150,6 +167,8 @@ def source_order(body: SourceOrder):
 def source_config(source_id: int, body: SourceConfig):
     try:
         return {"item": storage.configure_source(source_id, body.topics, body.authors, body.url, body.details)}
+    except storage.DuplicateSource as exc:
+        raise HTTPException(409, str(exc))
     except KeyError:
         raise HTTPException(404, "Источник не найден")
     except ValueError as exc:

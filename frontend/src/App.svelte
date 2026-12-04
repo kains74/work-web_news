@@ -10,7 +10,7 @@
   import { api, ApiError } from './services/api';
   import { createPlayer } from './stores/player';
   import { statusLabels } from './types';
-  import type { Session, Page, News, Source, Reaction, Operation, NewsStatus, Account, UserCreate, UserEdit, NewsSort, SourceConfig } from './types';
+  import type { Session, Page, News, Source, Reaction, Operation, NewsStatus, Account, UserCreate, UserEdit, NewsSort, SourceConfig, SourceCreate } from './types';
 
   const player=createPlayer();
   let sortMode:NewsSort='source';
@@ -109,6 +109,16 @@
     }catch(e){if(seq===revision)await handleError(e);return false;}
     finally{busy=false;}
   }
+  async function createSource(body:SourceCreate){
+    if(busy||!session||!canAdmin())return false;
+    busy=true;error='';notice='';const seq=revision;
+    try{
+      const result=await api.createSource(body,session.csrf);
+      if(seq!==revision)return false;
+      sources=result.items;notice='Источник добавлен. Приоритет: '+result.item.priority+'.';return true;
+    }catch(e){if(seq===revision)await handleError(e);return false;}
+    finally{busy=false;}
+  }
   async function configureSource(id:number,body:SourceConfig){
     if(busy||!session||!canAdmin())return false;
     busy=true;error='';notice='';const seq=revision;
@@ -182,7 +192,7 @@
     {#if forbidden}<section class="empty-state"><h2>Доступ запрещён</h2><button on:click={()=>navigate('feed')}>Вернуться в новости</button></section>
     {:else if loading}<p role="status" class="empty-state">Загрузка…</p>
     {:else if page==='sources'}
-      <SourcesTable {sources} {busy} onToggle={toggleSource} onConfigure={configureSource} onReorder={reorderSources}/>
+      <SourcesTable {sources} {busy} onCreate={createSource} onToggle={toggleSource} onConfigure={configureSource} onReorder={reorderSources}/>
     {:else if page==='users'&&session.user}
       <UsersPanel {users} actor={session.user} {busy} onCreate={createUser} onEdit={editUser}/>
     {:else if page==='server'}
