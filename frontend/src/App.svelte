@@ -14,6 +14,7 @@
 
   const player=createPlayer();
   let sortMode:NewsSort='source';
+  let topicPriorities:string[]=[];
   const statuses:NewsStatus[]=['pending','published','withdrawn'];
   let session:Session|null=null, page:Page='feed', day='', items:News[]=[], sources:Source[]=[], users:Account[]=[], favoriteIds:number[]=[];
   let ready=false, loading=false, busy=false, error='', notice='', forbidden=false;
@@ -31,12 +32,12 @@
   async function load(p:Page,d:string,mode:'push'|'replace'|'none'='push',keepNotice=false){
     if(!session?.role)return;
     const seq=++revision;page=p;day=d;error='';if(!keepNotice)notice='';forbidden=p==='server'?session.role!=='ServerAdmin':(['manage','sources','users'].includes(p)&&!canAdmin());
-    items=[];sources=[];users=[];favoriteIds=[];reactions={};player.setQueue([]);modal?.close();
+    items=[];sources=[];topicPriorities=[];users=[];favoriteIds=[];reactions={};player.setQueue([]);modal?.close();
     if(mode!=='none')writeUrl(p,d,mode==='replace');
     if(forbidden){loading=false;return;}
     loading=true;
     try{
-      if(p==='sources'){const data=await api.sources();if(seq===revision)sources=data.items;}
+      if(p==='sources'){const data=await api.sources();if(seq===revision){sources=data.items;topicPriorities=data.topic_priorities;}}
       else if(p==='users'){const data=await api.users();if(seq===revision)users=data.items;}
       else if(p==='server'){/* UpdatePanel owns polling. */}
       else if(p==='favorites'){const data=await api.favorites(sortMode);if(seq===revision){items=data.items;favoriteIds=data.favorite_ids;player.setQueue(items);}}
@@ -47,7 +48,7 @@
   async function handleError(e:unknown){
     error=message(e);
     if(e instanceof ApiError&&e.status===401){
-      ++revision;player.reset();sortMode='source';items=[];sources=[];users=[];favoriteIds=[];modal?.close();loading=false;
+      ++revision;player.reset();sortMode='source';items=[];sources=[];topicPriorities=[];users=[];favoriteIds=[];modal?.close();loading=false;
       try{session=await api.session();}catch{session=null;}
       error='Сессия завершена. Войдите в систему повторно.';
     }
@@ -66,7 +67,7 @@
   }
   async function logout(){
     if(busy||!session)return;busy=true;
-    try{session=await api.logout(session.csrf);++revision;player.reset();sortMode='source';items=[];sources=[];users=[];favoriteIds=[];modal?.close();error='';notice='';loading=false;forbidden=false;history.replaceState(null,'',location.pathname);}
+    try{session=await api.logout(session.csrf);++revision;player.reset();sortMode='source';items=[];sources=[];topicPriorities=[];users=[];favoriteIds=[];modal?.close();error='';notice='';loading=false;forbidden=false;history.replaceState(null,'',location.pathname);}
     catch(e){await handleError(e);}
     finally{busy=false;}
   }
@@ -74,7 +75,7 @@
   async function goToday(){
     if(busy)return;
     const p=page;
-    try{session=await api.session();if(session.role)await load(p,session.today);else{player.reset();items=[];sources=[];}}
+    try{session=await api.session();if(session.role)await load(p,session.today);else{player.reset();items=[];sources=[];topicPriorities=[];}}
     catch(e){await handleError(e);}
   }
   async function changeSort(mode:NewsSort){
@@ -126,6 +127,16 @@
       const result=await api.configureSource(id,body,session.csrf);
       if(seq!==revision)return false;
       sources=sources.map(s=>s.id===id?result.item:s);notice='Настройки источника сохранены.';return true;
+    }catch(e){if(seq===revision)await handleError(e);return false;}
+    finally{busy=false;}
+  }
+  async function saveTopicPriorities(topics:string[]){
+    if(busy||!session||!canAdmin()||page!=='sources')return false;
+    busy=true;error='';notice='';const seq=revision;
+    try{
+      const result=await api.reorderTopics(topics,session.csrf);
+      if(seq!==revision)return false;
+      topicPriorities=result.topics;notice='Общий порядок тематик сохранён.';return true;
     }catch(e){if(seq===revision)await handleError(e);return false;}
     finally{busy=false;}
   }
@@ -192,7 +203,7 @@
     {#if forbidden}<section class="empty-state"><h2>Доступ запрещён</h2><button on:click={()=>navigate('feed')}>Вернуться в новости</button></section>
     {:else if loading}<p role="status" class="empty-state">Загрузка…</p>
     {:else if page==='sources'}
-      <SourcesTable {sources} {busy} onCreate={createSource} onToggle={toggleSource} onConfigure={configureSource} onReorder={reorderSources}/>
+      <SourcesTable {sources} {topicPriorities} {busy} onSaveTopics={saveTopicPriorities} onCreate={createSource} onToggle={toggleSource} onConfigure={configureSource} onReorder={reorderSources}/>
     {:else if page==='users'&&session.user}
       <UsersPanel {users} actor={session.user} {busy} onCreate={createUser} onEdit={editUser}/>
     {:else if page==='server'}

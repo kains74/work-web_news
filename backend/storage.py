@@ -135,9 +135,9 @@ DEMO_ARTICLES = {
 def normalized(value):
     return value.strip().lower() if isinstance(value, str) else ""
 
-def validate_labels(values):
-    if len(values) > 100:
-        raise ValueError("Не более 100 значений в списке")
+def validate_labels(values, max_items=100):
+    if len(values) > max_items:
+        raise ValueError(f"Не более {max_items} значений в списке")
     result, seen = [], set()
     for value in values:
         value = value.strip()
@@ -275,6 +275,7 @@ def create_source(url, topics, authors, enabled=True, details="", name=None):
         raise ValueError("Укажите причину отключения в поле «Подробнее»")
     with locked("sources") as path:
         rows = read_sources(path)
+        get_topic_priorities(rows)
         if len(rows) >= 10000:
             raise ValueError("Достигнуто максимальное количество источников")
         ensure_unique_source_url(rows, url)
@@ -291,6 +292,7 @@ def create_source(url, topics, authors, enabled=True, details="", name=None):
 def change_source(source_id, enabled, details=None):
     with locked("sources") as path:
         rows = read_sources(path)
+        get_topic_priorities(rows)
         row = next((s for s in rows if s["id"] == source_id), None)
         if row is None:
             raise KeyError(source_id)
@@ -308,6 +310,7 @@ def configure_source(source_id, topics, authors, url=None, details=None, name=No
     topics, authors = validate_labels(topics), validate_labels(authors)
     with locked("sources") as path:
         rows = read_sources(path)
+        get_topic_priorities(rows)
         row = next((s for s in rows if s["id"] == source_id), None)
         if row is None:
             raise KeyError(source_id)
@@ -336,6 +339,7 @@ def configure_source(source_id, topics, authors, url=None, details=None, name=No
 def reorder_sources(ids):
     with locked("sources") as path:
         rows = read_sources(path)
+        get_topic_priorities(rows)
         by_id = {s["id"]: s for s in rows}
         if len(ids) != len(rows) or set(ids) != set(by_id):
             raise ValueError("Список источников изменился или содержит повторения. Обновите страницу.")
@@ -389,6 +393,42 @@ def enrich_news(news, sources):
     row.setdefault("author", DEMO_AUTHORS[((row["id"]-1) // 2) % len(DEMO_AUTHORS)] if is_demo else None)
     return row
 
+MAX_TOPIC_PRIORITIES = 1000
+
+def initial_topic_priorities(sources):
+    # Snapshot the previous derived order once, preserving existing preferences.
+    result, seen = [], set()
+    for source in sources:
+        for topic in source["topics"]:
+            key = normalized(topic)
+            if key and key not in seen:
+                seen.add(key)
+                result.append(topic.strip())
+    return result
+
+def get_topic_priorities(sources=None):
+    # Source data is obtained before taking this lock; never reverse the lock order.
+    if sources is None:
+        sources = get_sources()
+    with locked("topic_priorities") as path:
+        # An explicit empty list is a valid persisted setting, not a missing file.
+        return read_rows(path, lambda: initial_topic_priorities(sources))
+
+def set_topic_priorities(values):
+    values = validate_labels(values, max_items=MAX_TOPIC_PRIORITIES)
+    with locked("topic_priorities") as path:
+        atomic_write(path, values)
+    return values
+
+def topic_alpha_key(key):
+    # Deterministic Russian alphabetical ordering, independent of host locale:
+    # Е < Ё < Ж; normalized() already strips spaces and ignores case.
+    return tuple(ord("е") * 2 + 1 if c == "ё" else ord(c) * 2 for c in key)
+
+def topic_priority_key(ranks, value):
+    key = normalized(value)
+    return (ranks.get(key, len(ranks)), not bool(key), topic_alpha_key(key))
+
 def rank_map(values):
     return {normalized(value): i for i, value in enumerate(values)}
 
@@ -398,12 +438,8 @@ def rank_of(ranks, value):
 
 def order_news(rows, sort="source"):
     sources = get_sources()
-    # A topic's global priority is its first occurrence across source lists.
-    global_topics = {}
+    global_topics = rank_map(get_topic_priorities(sources)) if sort == "topic" else {}
     source_by_id = {s["id"]: s for s in sources}
-    for source in sources:
-        for topic in source["topics"]:
-            global_topics.setdefault(normalized(topic), len(global_topics))
     def priority(row):
         source = source_by_id.get(row.get("source_id"))
         source_rank = (source["priority"] if source else len(sources)+1,
@@ -411,7 +447,7 @@ def order_news(rows, sort="source"):
         topic_rank = rank_of(rank_map(source["topics"]) if source else {}, row.get("topic"))
         author_rank = rank_of(rank_map(source["authors"]) if source else {}, row.get("author"))
         if sort == "topic":
-            return (rank_of(global_topics, row.get("topic")), source_rank, author_rank)
+            return (topic_priority_key(global_topics, row.get("topic")), source_rank, author_rank)
         return (source_rank, topic_rank, author_rank)
     enriched = [enrich_news(n, sources) for n in rows]
     # Stable sort: newest date/time/ID wins only after the configured priorities.

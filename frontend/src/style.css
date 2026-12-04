@@ -124,3 +124,16 @@
 /* MVP 0.5.4: optional original publication metadata. */
 .original-meta{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px;color:#68758a;overflow-wrap:anywhere;margin:8px 0}
 .original-meta span,.original-meta a{min-width:0;max-width:100%;overflow-wrap:anywhere}
+
+/* MVP 0.5.6: independent global topic priorities, touch-friendly editor. */
+.topic-overview .panel-heading>div{flex:1;min-width:0}
+.topic-overview .panel-heading small{line-height:1.5}
+.topic-overview .global-topics{gap:8px 26px;overflow-wrap:anywhere}
+.topic-overview .global-topics li{background:white;border-radius:5px;padding:4px 8px 4px 2px;max-width:100%}
+.global-topic-form{margin-bottom:0}
+.global-topic-form .ordered-field{width:100%;max-width:100%}
+.ordered-suggestions{margin:10px 0;min-width:0}
+.topic-suggestion-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-height:200px;overflow:auto}
+.topic-suggestion-buttons button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:13px}
+.unranked-topics{display:block;font-size:13px;color:#68758a;margin-top:4px;overflow-wrap:anywhere}
+@media(max-width:550px){.topic-overview .panel-heading>button{width:100%}.global-topic-form{padding:8px}}

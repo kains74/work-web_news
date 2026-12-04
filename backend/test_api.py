@@ -114,15 +114,18 @@ class ApiTests(unittest.TestCase):
         def feed(mode):
             return self.user.get("/api/news",params={"date":day,"sort":mode}).json()["items"]
         self.assertEqual([n["id"] for n in feed("source")],[3,2,1,4,5,6])
+        self.assertEqual(self.admin.get("/api/sources").json()["topic_priorities"],[])
+        self.assertEqual([n["id"] for n in feed("topic")],[2,1,4,3,5,6])
+        self.assertEqual(self.admin.post("/api/topics/order",json={"topics":["Наука","Медицина"]},headers=ah).status_code,200)
         self.assertEqual([n["id"] for n in feed("topic")],[3,5,2,1,4,6])
         self.assertIsNone(feed("source")[-1]["author"])
         self.assertEqual(feed("source")[0]["source_id"],1)
         self.assertEqual(self.admin.post("/api/sources/order",json={"ids":[2,1]},headers=ah).status_code,200)
         self.assertEqual([n["id"] for n in feed("source")],[4,5,3,2,1,6])
-        self.assertEqual([n["id"] for n in feed("topic")],[4,2,1,5,3,6])
+        self.assertEqual([n["id"] for n in feed("topic")],[5,3,4,2,1,6])
         for news_id in (1,3,4):
             self.assertEqual(self.user.post(f"/api/favorites/{news_id}?sort=topic",json={"enabled":True},headers=uh).status_code,200)
-        self.assertEqual([n["id"] for n in self.user.get("/api/favorites?sort=topic").json()["items"]],[4,1,3])
+        self.assertEqual([n["id"] for n in self.user.get("/api/favorites?sort=topic").json()["items"]],[3,4,1])
         self.assertEqual([s["id"] for s in storage.get_sources()],[2,1])
         self.assertFalse(storage.get_sources()[0]["enabled"])
     def test_source_url_and_disable_details(self):
@@ -317,5 +320,64 @@ class ApiTests(unittest.TestCase):
         made = self.admin.post("/api/sources",json={"url":"https://example.org/default"},headers=ah)
         self.assertEqual(made.status_code,201)
         self.assertEqual(made.json()["item"]["name"],"https://example.org/default")
+    def test_global_topic_priorities(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        ah, uh = {"X-CSRF-Token": a["csrf"]}, {"X-CSRF-Token": u["csrf"]}
+        day = a["today"]
+        route = "/api/topics/order"
+        with storage.locked("sources") as path:
+            storage.atomic_write(path, [
+                {"id":1,"name":"Канал A","enabled":True,"topics":["Наука","Медицина"],"authors":["Б","А"]},
+                {"id":2,"name":"Канал B","enabled":False,"topics":["медицина","Технологии"],"authors":[]},
+            ])
+        with storage.locked("news") as path:
+            storage.atomic_write(path, [
+                {"id":i,"source_id":source_id,"source":"Канал","date":day,"time":"12:00",
+                 "title":str(i),"text":"Тест","status":status,"audio_url":None,"published_at":None,"topic":topic,"author":author}
+                for i,source_id,topic,author,status in [
+                    (1,1,"Наука","А","published"),(2,2,"Медицина","В","published"),
+                    (3,1,"Технологии","А","published"),(4,1,"Астрономия","А","published"),
+                    (5,1,"Ёлки","А","published"),(6,1,"Еда","А","published"),
+                    (7,1,None,"А","published"),(8,1,"Животные","А","published"),
+                    (9,1," наука ","Б","published"),(10,1,"Медицина","Б","pending"),
+                ]
+            ])
+        def priorities():
+            return self.admin.get("/api/sources").json()["topic_priorities"]
+        def feed(client,mode="topic",all_items=False):
+            return [n["id"] for n in client.get("/api/news",params={"date":day,"sort":mode,"include_unpublished":all_items}).json()["items"]]
+        self.assertEqual(priorities(),["Наука","Медицина","Технологии"])
+        self.assertTrue((storage.DATA_DIR/"topic_priorities.json").exists())
+        self.assertEqual(feed(self.user),[9,1,2,3,4,6,5,8,7])
+        self.assertEqual(self.user.post(route,json={"topics":[]},headers=uh).status_code,403)
+        self.assertEqual(self.admin.post(route,json={"topics":[]}).status_code,403)
+        for invalid in (["Наука"," наука "],[" "],["x"*121]):
+            self.assertEqual(self.admin.post(route,json={"topics":invalid},headers=ah).status_code,400)
+        self.assertEqual(priorities(),["Наука","Медицина","Технологии"])
+        source_before=feed(self.user,"source")
+        self.assertEqual(self.admin.post(route,json={"topics":["  Медицина ","Новая тематика"]},headers=ah).json()["topics"],["Медицина","Новая тематика"])
+        self.assertEqual(priorities(),["Медицина","Новая тематика"])
+        self.assertEqual(feed(self.user),[2,4,6,5,8,9,1,3,7])
+        self.assertEqual(feed(self.user,"source"),source_before)
+        self.assertEqual(feed(self.admin,all_items=True),[10,2,4,6,5,8,9,1,3,7])
+        for i in (1,2,4):
+            self.assertEqual(self.user.post(f"/api/favorites/{i}?sort=topic",json={"enabled":True},headers=uh).status_code,200)
+        self.assertEqual([n["id"] for n in self.user.get("/api/favorites?sort=topic").json()["items"]],[2,4,1])
+        self.assertEqual(self.admin.post("/api/sources/order",json={"ids":[2,1]},headers=ah).status_code,200)
+        self.assertEqual(self.admin.post("/api/sources/1/config",json={"topics":["Животные"],"authors":["Б","А"]},headers=ah).status_code,200)
+        self.assertEqual(priorities(),["Медицина","Новая тематика"])
+        self.assertEqual(feed(self.user),[2,4,6,5,8,9,1,3,7])
+        self.assertEqual(self.admin.post(route,json={"topics":[]},headers=ah).status_code,200)
+        self.assertEqual(priorities(),[])
+        self.assertEqual(feed(self.user),[4,6,5,8,2,9,1,3,7])
+        self.assertEqual([n["id"] for n in self.user.get("/api/favorites?sort=topic").json()["items"]],[4,2,1])
+        with TestClient(app) as server:
+            session = self.login(server,"ServerAdmin","test-server-admin-long")
+            res=server.post(route,json={"topics":["Наука"]},headers={"X-CSRF-Token":session["csrf"]})
+            self.assertEqual(res.status_code,200)
+        self.assertEqual(priorities(),["Наука"])
+        self.assertEqual(feed(self.user),[9,1,4,6,5,8,2,3,7])
+
 if __name__ == "__main__":
     unittest.main()

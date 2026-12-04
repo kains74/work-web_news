@@ -4,20 +4,33 @@
   import SourceLink from './SourceLink.svelte';
   export let sources:Source[]=[];
   export let busy=false;
+  export let topicPriorities:string[]=[];
+  export let onSaveTopics:(topics:string[])=>Promise<boolean>;
   export let onCreate:(body:SourceCreate)=>Promise<boolean>;
   export let onToggle:(source:Source,details?:string)=>Promise<boolean>;
   export let onReorder:(ids:number[])=>Promise<boolean>;
   export let onConfigure:(id:number,body:SourceConfig)=>Promise<boolean>;
   let editing:Source|null=null, creating=false, enabled=true, topics:string[]=[], authors:string[]=[], name='', url='', details='';
   let disabling:Source|null=null, disableReason='';
-  $: formOpen=creating||!!editing||!!disabling;
-  let globalTopics:string[]=[];
-  function collectTopics(rows:Source[]){
-    const seen=new Set<string>();const list:string[]=[];
-    for(const row of rows)for(const topic of row.topics){const key=topic.trim().toLowerCase();if(!seen.has(key)){seen.add(key);list.push(topic);}}
-    return list;
+  let editingTopics=false, topicDraft:string[]=[];
+  $: formOpen=creating||!!editing||!!disabling||editingTopics;
+  let availableTopics:string[]=[];
+  function otherTopics(rows:Source[], selected:string[]){
+    const seen=new Set(selected.map(t=>t.trim().toLowerCase()));const list:string[]=[];
+    for(const row of rows)for(const topic of row.topics){
+      const key=topic.trim().toLowerCase();if(key&&!seen.has(key)){seen.add(key);list.push(topic);}
+    }
+    return list.sort((a,b)=>a.localeCompare(b,'ru',{sensitivity:'base'}));
   }
-  $: globalTopics=collectTopics(sources);
+  $: availableTopics=otherTopics(sources,editingTopics?topicDraft:topicPriorities);
+  function beginTopics(){
+    if(busy||formOpen)return;
+    topicDraft=[...topicPriorities];editingTopics=true;
+  }
+  function cancelTopics(){editingTopics=false;topicDraft=[];}
+  async function saveTopics(){
+    if(!busy&&editingTopics&&await onSaveTopics(topicDraft))cancelTopics();
+  }
   function open(source:Source){
     creating=false;editing=source;enabled=source.enabled;topics=[...source.topics];authors=[...source.authors];
     name=source.name;url=source.url||'';details=source.details||'';
@@ -97,9 +110,26 @@
       </tr>
     {:else}<tr><td colspan="7">Нет источников</td></tr>{/each}</tbody></table>
   </div>
-  <div class="topic-overview"><strong>Общий порядок тематик для сортировки «По тематикам»</strong>
-    <small>Формируется по порядку источников и их списков тем. Повторяющиеся темы объединяются.</small>
-    <ol class="global-topics">{#each globalTopics as topic}<li>{topic}</li>{:else}<li class="muted">Тематики не настроены</li>{/each}</ol>
+  <div class="topic-overview">
+    <div class="panel-heading">
+      <div><strong>Общий порядок тематик для сортировки «По тематикам»</strong><small>Независим от порядка источников. Остальные темы — по алфавиту, новости без тематики — в конце.</small></div>
+      <button type="button" disabled={busy||formOpen} on:click={beginTopics}>Изменить порядок</button>
+    </div>
+    {#if editingTopics}
+      <form class="user-form global-topic-form" on:submit|preventDefault={saveTopics}>
+        <OrderedLabels label="Приоритетные тематики" values={topicDraft} maxItems={1000} suggestions={availableTopics} disabled={busy} onChange={v=>topicDraft=v}/>
+        <small>Удаление из списка убирает только приоритет, не тематику источника и не новости. Пустой список — полностью алфавитная сортировка.</small>
+        <div class="actions"><button class="primary" type="submit" disabled={busy||topicDraft.length>1000}>Сохранить порядок</button><button type="button" disabled={busy} on:click={cancelTopics}>Отмена</button></div>
+      </form>
+    {:else}
+      {#if topicPriorities.length}
+        <ol class="global-topics">{#each topicPriorities as topic}<li>{topic}</li>{/each}</ol>
+      {:else}<p class="muted">Приоритетных тематик нет — действует алфавитный порядок.</p>{/if}
+      {#if availableTopics.length}
+        <small>Известные темы без общего приоритета:</small>
+        <span class="unranked-topics">{availableTopics.join(' · ')}</span>
+      {/if}
+    {/if}
   </div>
   <p class="muted">Настройки применяются при следующей загрузке ленты. Для отключения обязательна причина в поле «Подробнее». При повторном включении последняя причина сохраняется. Отключение источника не скрывает уже опубликованные новости. Списки задают приоритет, а не фильтры.</p>
 </section>

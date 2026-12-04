@@ -10,5 +10,5 @@
   <label>Логин<input bind:value={login} autocomplete="username" required></label>
   <label>Пароль<input type="password" bind:value={password} autocomplete="current-password" required></label>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <button class="primary" disabled={busy} type="submit">{busy?'Вход…':'Войти'}</button><small>Среда разработки · MVP 0.5.5</small>
+  <button class="primary" disabled={busy} type="submit">{busy?'Вход…':'Войти'}</button><small>Среда разработки · MVP 0.5.6</small>
 </form></main>

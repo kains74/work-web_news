@@ -95,6 +95,9 @@ class SourceCreate(BaseModel):
 class SourceOrder(BaseModel):
     ids: list[int] = Field(max_length=10000)
 
+class TopicPriorityOrder(BaseModel):
+    topics: list[str] = Field(max_length=storage.MAX_TOPIC_PRIORITIES)
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
@@ -137,7 +140,15 @@ def moderate(news_id: int, body: Moderation):
 
 @app.get("/api/sources", dependencies=[Depends(require_admin)])
 def sources():
-    return {"items": storage.get_sources()}
+    rows = storage.get_sources()
+    return {"items": rows, "topic_priorities": storage.get_topic_priorities(rows)}
+
+@app.post("/api/topics/order", dependencies=[Depends(require_admin), Depends(csrf)])
+def topic_order(body: TopicPriorityOrder):
+    try:
+        return {"topics": storage.set_topic_priorities(body.topics)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 @app.post("/api/sources", dependencies=[Depends(require_admin), Depends(csrf)], status_code=201)
 def source_create(body: SourceCreate):
