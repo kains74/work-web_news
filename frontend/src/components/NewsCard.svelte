@@ -1,0 +1,29 @@
+<script lang="ts">
+  import type { News, Reaction, Operation } from '../types';
+  import { statusLabels } from '../types';
+  export let news:News;
+  export let manage=false;
+  export let current=false;
+  export let playing=false;
+  export let reaction:Reaction|undefined=undefined;
+  export let busy=false;
+  export let onOpen:(news:News)=>void;
+  export let onListen:(id:number)=>void;
+  export let onReact:(id:number,reaction:Reaction)=>void;
+  export let onModerate:(news:News,operation:Operation)=>void;
+</script>
+<article class="news" class:current>
+  <div class="meta">{news.source} <span>·</span> {news.time}{#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{/if}</div>
+  <button class="headline" on:click={()=>onOpen(news)}>{news.title}</button>
+  <button class="excerpt" on:click={()=>onOpen(news)}>{news.text}</button>
+  <div class="actions">
+    <button class="listen" on:click={()=>onListen(news.id)}>{current&&playing?'Ⅱ Пауза':'▶ Слушать'}</button>
+    {#if manage}
+      {#if news.status==='published'}<button class="withdraw-button" disabled={busy} on:click={()=>onModerate(news,'withdraw')}>Снять с публикации</button>
+      {:else}<button class="primary" disabled={busy} on:click={()=>onModerate(news,'publish')}>{news.status==='pending'?'Согласовать и опубликовать':'Опубликовать повторно'}</button>{/if}
+    {:else}
+      <button class="reaction" aria-label="Нравится" aria-pressed={reaction==='like'} on:click={()=>onReact(news.id,'like')}>♡ Нравится</button>
+      <button class="reaction" aria-label="Не нравится" aria-pressed={reaction==='dislike'} on:click={()=>onReact(news.id,'dislike')}>− Не нравится</button>
+    {/if}
+  </div>
+</article>

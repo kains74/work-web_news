@@ -25,3 +25,9 @@
 }
 @media(max-width:360px){.date-picker label{font-size:10px}.date-row input{width:125px}.date-row button{padding:4px}.header-tools .player{gap:4px}.controls{gap:2px}.player select{padding:2px}.timeline small{display:none}.nav nav a{padding-inline:7px}.nav nav{gap:0}}
 @media(max-height:500px) and (orientation:landscape){.nav{padding-block:3px}.header-tools{padding-block:4px}.date-picker label{display:none}.date-picker .today-link{grid-row:1}.header-tools .player{padding-block:0}}
+
+/* Svelte component refinements */
+.excerpt{width:100%;text-align:left;border:0;background:transparent;border-radius:0;padding:0;font-size:inherit;line-height:inherit}.excerpt:hover{background:transparent;color:#365cc5}
+.login-card input{font-size:16px}.switch{min-height:44px}.error button{margin-left:6px}.nav nav{min-width:0}.now small{display:block}.date-row input{max-width:100%}.news .actions{align-items:center}.content .error{overflow-wrap:anywhere}
+@media(max-width:650px){.header-tools .date-picker{max-width:100%}.header-tools .player{min-width:0}.nav nav{width:100%}.title-link{min-height:32px}.date-picker .today-link{min-height:24px}.content{padding-bottom:40px}}
+@media(max-width:360px){.controls button,.controls .play{width:40px;height:44px}.date-row input{width:125px}.date-picker label{white-space:nowrap}}
