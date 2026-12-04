@@ -31,7 +31,7 @@
 </script>
 <section class="admin-panel update-panel">
   <div class="panel-heading"><div><strong>Обновление портала</strong><small>Git → Python API → Svelte / Nginx → Docker</small></div><button class="primary" disabled={!status?.available||!!active||busy} on:click={start}>↻ Обновить полностью</button></div>
-  {#if status&&!status.available}<p class="update-warning">Агент обновления недоступен. Требуется однократная настройка на DEV-хосте по README.md. Запуск из браузера пока отключён.</p>{/if}
+  {#if status&&!status.available}<p class="update-warning">Агент обновления недоступен. Запустите штатный bash update_dev.sh на DEV-хосте: он автоматически проверит и настроит службу. При первой установке может потребоваться подтверждение sudo. Запуск из браузера пока отключён.</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="update-progress" aria-live="polite"><div class="panel-heading"><strong>{status?.stage||'Получение состояния…'}</strong><strong>{status?.percent??0}%</strong></div><progress max="100" value={status?.percent??0} aria-label="Прогресс этапов обновления"></progress><small>Процент отражает пройденные этапы, не время или объём загруженных данных. {status?labels[status.state]:''}</small></div>
   <div class="component-list">{#each status?.components||[] as component}<div class="component-row"><span>{component.name}</span><span class="component-state {component.status}">{componentLabels[component.status]}</span></div>{/each}</div>

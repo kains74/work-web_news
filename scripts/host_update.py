@@ -106,7 +106,7 @@ def main():
             clear_request()
             with LOG.open("w",encoding="utf-8",buffering=1) as log:
                 log.write("=== " + now() + " / update_dev.sh ===\n")
-                env=dict(os.environ,GIT_TERMINAL_PROMPT="0",BUILDKIT_PROGRESS="plain")
+                env=dict(os.environ,GIT_TERMINAL_PROMPT="0",BUILDKIT_PROGRESS="plain",NEWS_UPDATE_FROM_AGENT="1")
                 # No command, branch, URL, arguments or paths are accepted from the web request.
                 process=subprocess.Popen(["/bin/bash",str(BASE / "update_dev.sh")],cwd=BASE,env=env,
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
