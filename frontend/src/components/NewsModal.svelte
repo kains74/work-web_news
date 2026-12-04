@@ -10,7 +10,9 @@
 <dialog bind:this={dialog} aria-labelledby="modal-title" on:close={()=>selected=null}>
   {#if selected}
     <div class="modal-head"><span class="eyebrow">{selected.source}</span><button aria-label="Закрыть" on:click={close}>✕</button></div>
-    <h2 id="modal-title">{selected.title}</h2><p id="modal-text">{selected.text}</p>
+    <h2 id="modal-title">{selected.title}</h2>
+    <div class="news-attribution modal-attribution"><span><strong>Источник:</strong> {selected.source||'Не указан'}</span><span><strong>Тематика:</strong> {selected.topic||'Не указана'}</span><span><strong>Автор:</strong> {selected.author||'Не указан'}</span></div>
+    <p id="modal-text">{selected.text}</p>
     <button class="primary" on:click={()=>{if(selected)onListen(selected.id);close();}}>▶ Слушать новость</button>
   {/if}
 </dialog>

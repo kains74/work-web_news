@@ -1,4 +1,4 @@
-# Контракт временного API (MVP 0.4)
+# Контракт временного API (MVP 0.5)
 
 Сервис предназначен для разработки и демонстрации frontend. Это предлагаемый контракт, не утвержденный API будущего backend. Все запросы идут на тот же origin через /api. JSON, UTF-8. Сессия в подписанной HttpOnly cookie puls_session, SameSite=Strict; Secure по настройке COOKIE_SECURE. Пароли, токены и секреты не передаются в клиентскую сборку.
 
@@ -15,7 +15,7 @@
 
 ## Новости
 
-GET /api/news?date=YYYY-MM-DD&include_unpublished=false. Доступ всех авторизованных ролей. Параметр include_unpublished=true разрешен Admin и ServerAdmin. Дата по умолчанию — сегодня в NEWS_TIMEZONE. Некорректная дата заменяется сегодняшней. Ответ:
+GET /api/news?date=YYYY-MM-DD&include_unpublished=false&sort=source. Доступ всех авторизованных ролей. Параметр include_unpublished=true разрешен Admin и ServerAdmin. Дата по умолчанию — сегодня в NEWS_TIMEZONE. Некорректная дата заменяется сегодняшней. Ответ:
 
 ```json
 {
@@ -26,7 +26,10 @@ GET /api/news?date=YYYY-MM-DD&include_unpublished=false. Доступ всех �
       "id": 1,
       "date": "2026-01-01",
       "title": "Заголовок",
-      "source": "Источник",
+      "source": "Канал",
+      "source_id": 1,
+      "topic": "Медицина",
+      "author": "Автор статьи",
       "time": "12:00",
       "text": "Полный текст",
       "audio_url": null,
@@ -47,11 +50,19 @@ POST /api/news/{id}/status, Admin / ServerAdmin + CSRF:
 
 operation: publish / withdraw. pending → published; published → withdrawn; withdrawn → published. Ответ {"item": News}. ID или дата не соответствуют записи — 404; неверный переход — 409; ошибки схемы — 422. Дата выпуска не меняется.
 
+### Порядок выдачи и метаданные
+
+Параметр sort: source (по умолчанию) или topic. Неизвестное значение — 422. В режиме source: позиция источника, позиция темы в его topics, позиция автора в его authors. В режиме topic: общий порядок тем (обход sources сверху вниз, объединение дублей по первому появлению), позиция источника, позиция автора. При совпадении ключей — дата, время и ID по убыванию. Ненастроенные значения после настроенных, по имени; пустые — последними на соответствующем уровне. Это сортировка, не фильтрация. Дата выпуска, статус и избранное не изменяются. source_id — ID канала, при отсутствии старый source сопоставляется по названию. topic и author могут быть null; фактические данные задаёт парсер. Демо-авторы помечены как демо.
+
 ## Источники
 
-GET /api/sources — Admin / ServerAdmin, ответ {"items":[{"id":1,"name":"Технологии","enabled":true}]}.
+GET /api/sources — Admin / ServerAdmin, ответ {"items":[{"id":1,"name":"Канал","enabled":true,"priority":1,"topics":["Медицина","Наука"],"authors":["Автор 1","Автор 2"]}]}. Порядок массива источников задаёт priority (1 = выше всех). Порядок строк в topics/authors задаёт их приоритет внутри канала.
 
-POST /api/sources/{id}/status — Admin + CSRF, тело {"enabled":false}, ответ {"item": Source}. Неизвестный ID — 404.
+POST /api/sources/{id}/status — Admin / ServerAdmin + CSRF, тело {"enabled":false}, ответ {"item": Source}. Неизвестный ID — 404.
+
+POST /api/sources/{id}/config — Admin / ServerAdmin + CSRF, тело {"topics":["Медицина","Наука"],"authors":["Автор 1","Автор 2"]}, ответ {"item":Source}. Сохраняет оба списка, не меняет статус или позицию источника. До 100 элементов длиной 1–120 символов; дубликаты без учёта регистра и крайних пробелов — 400, неизвестный ID — 404, ошибки схемы — 422.
+
+POST /api/sources/order — Admin / ServerAdmin + CSRF, тело {"ids":[2,1,3]}, ответ {"items":[Source]}. Необходимо передать полный список текущих ID без дублей. Неполный/несовпадающий список — 409. Сервер пересчитывает priority и сохраняет порядок.
 
 ## Пользователи
 
@@ -67,9 +78,9 @@ Account = {"id":"uuid","login":"reader","role":"User","enabled":true,"created_at
 
 ## Избранное
 
-GET /api/favorites — все авторизованные; {"items":[News],"favorite_ids":[1,2]}. items — только сохранённые опубликованные материалы пользователя за все дни. favorite_ids может включать снятые с публикации записи (содержимое таких новостей не выдаётся).
+GET /api/favorites?sort=source — все авторизованные; {"items":[News],"favorite_ids":[1,2]}. items — только сохранённые опубликованные материалы пользователя за все дни. favorite_ids может включать снятые с публикации записи (содержимое таких новостей не выдаётся).
 
-POST /api/favorites/{news_id} — все авторизованные + CSRF. Тело {"enabled":true} или {"enabled":false}. Возвращает тот же формат, что GET /api/favorites. Добавление возможно только для опубликованной новости; неизвестная/недоступная новость при добавлении — 404. Повторное добавление или удаление идемпотентно. Пользователь определяется по cookie, передавать user_id нельзя.
+POST /api/favorites/{news_id}?sort=source — все авторизованные + CSRF. Тело {"enabled":true} или {"enabled":false}. Возвращает тот же формат, что GET /api/favorites; параметр sort=source|topic применяется в обоих методах. Добавление возможно только для опубликованной новости; неизвестная/недоступная новость при добавлении — 404. Повторное добавление или удаление идемпотентно. Пользователь определяется по cookie, передавать user_id нельзя.
 
 ## Обновление сервера
 

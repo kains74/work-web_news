@@ -1,6 +1,7 @@
 export type Role = 'Admin' | 'User' | 'ServerAdmin';
 export type Page = 'feed' | 'manage' | 'sources' | 'favorites' | 'users' | 'server';
 export type NewsStatus = 'pending' | 'published' | 'withdrawn';
+export type NewsSort = 'source' | 'topic';
 export type Reaction = 'like' | 'dislike';
 export type Operation = 'publish' | 'withdraw';
 export interface Account { id: string; login: string; role: Role; enabled: boolean; created_at: string }
@@ -16,9 +17,11 @@ export interface UpdateStatus {
 export const roleLabels:Record<Role,string>={User:'Пользователь',Admin:'Администратор',ServerAdmin:'Администратор сервера'};
 export interface News {
   id: number; date: string; title: string; source: string; time: string;
+  source_id: number | null; topic: string | null; author: string | null;
   text: string; audio_url: string | null; status: NewsStatus; published_at: string | null;
 }
-export interface Source { id: number; name: string; enabled: boolean }
+export interface Source { id: number; name: string; enabled: boolean; priority: number; topics: string[]; authors: string[] }
+export interface SourceConfig { topics: string[]; authors: string[] }
 export const statusLabels: Record<NewsStatus, string> = {
   pending: 'На согласовании', published: 'Опубликована', withdrawn: 'Снята с публикации'
 };

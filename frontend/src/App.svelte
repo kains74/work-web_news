@@ -10,9 +10,10 @@
   import { api, ApiError } from './services/api';
   import { createPlayer } from './stores/player';
   import { statusLabels } from './types';
-  import type { Session, Page, News, Source, Reaction, Operation, NewsStatus, Account, UserCreate, UserEdit } from './types';
+  import type { Session, Page, News, Source, Reaction, Operation, NewsStatus, Account, UserCreate, UserEdit, NewsSort, SourceConfig } from './types';
 
   const player=createPlayer();
+  let sortMode:NewsSort='source';
   const statuses:NewsStatus[]=['pending','published','withdrawn'];
   let session:Session|null=null, page:Page='feed', day='', items:News[]=[], sources:Source[]=[], users:Account[]=[], favoriteIds:number[]=[];
   let ready=false, loading=false, busy=false, error='', notice='', forbidden=false;
@@ -38,15 +39,15 @@
       if(p==='sources'){const data=await api.sources();if(seq===revision)sources=data.items;}
       else if(p==='users'){const data=await api.users();if(seq===revision)users=data.items;}
       else if(p==='server'){/* UpdatePanel owns polling. */}
-      else if(p==='favorites'){const data=await api.favorites();if(seq===revision){items=data.items;favoriteIds=data.favorite_ids;player.setQueue(items);}}
-      else {const data=await api.news(d,p==='manage');if(seq!==revision)return;day=data.date;items=data.items;favoriteIds=data.favorite_ids;player.setQueue(items);if(day!==d)writeUrl(p,day,true);}
+      else if(p==='favorites'){const data=await api.favorites(sortMode);if(seq===revision){items=data.items;favoriteIds=data.favorite_ids;player.setQueue(items);}}
+      else {const data=await api.news(d,p==='manage',sortMode);if(seq!==revision)return;day=data.date;items=data.items;favoriteIds=data.favorite_ids;player.setQueue(items);if(day!==d)writeUrl(p,day,true);}
     }catch(e){if(seq===revision)await handleError(e);}
     finally{if(seq===revision)loading=false;}
   }
   async function handleError(e:unknown){
     error=message(e);
     if(e instanceof ApiError&&e.status===401){
-      ++revision;player.reset();items=[];sources=[];users=[];favoriteIds=[];modal?.close();loading=false;
+      ++revision;player.reset();sortMode='source';items=[];sources=[];users=[];favoriteIds=[];modal?.close();loading=false;
       try{session=await api.session();}catch{session=null;}
       error='Сессия завершена. Войдите в систему повторно.';
     }
@@ -59,13 +60,13 @@
   }
   async function login(name:string,password:string){
     if(busy||!session)return;busy=true;error='';
-    try{session=await api.login(name,password,session.csrf);player.reset();await load('feed',session.today,'replace');}
+    try{session=await api.login(name,password,session.csrf);player.reset();sortMode='source';await load('feed',session.today,'replace');}
     catch(e){error=message(e);if(e instanceof ApiError&&e.status===403){try{session=await api.session();}catch{session=null;}}}
     finally{busy=false;}
   }
   async function logout(){
     if(busy||!session)return;busy=true;
-    try{session=await api.logout(session.csrf);++revision;player.reset();items=[];sources=[];users=[];favoriteIds=[];modal?.close();error='';notice='';loading=false;forbidden=false;history.replaceState(null,'',location.pathname);}
+    try{session=await api.logout(session.csrf);++revision;player.reset();sortMode='source';items=[];sources=[];users=[];favoriteIds=[];modal?.close();error='';notice='';loading=false;forbidden=false;history.replaceState(null,'',location.pathname);}
     catch(e){await handleError(e);}
     finally{busy=false;}
   }
@@ -75,6 +76,18 @@
     const p=page;
     try{session=await api.session();if(session.role)await load(p,session.today);else{player.reset();items=[];sources=[];}}
     catch(e){await handleError(e);}
+  }
+  async function changeSort(mode:NewsSort){
+    if(mode===sortMode||busy||loading||!session?.role)return;
+    if(page!=='feed'&&page!=='manage'&&page!=='favorites')return;
+    const seq=revision;busy=true;error='';
+    try{
+      const data=page==='favorites'?await api.favorites(mode):await api.news(day,page==='manage',mode);
+      if(seq!==revision)return;
+      sortMode=mode;items=data.items;favoriteIds=data.favorite_ids;
+      if($player.playing||$player.paused)player.syncQueue(items);else player.setQueue(items);
+    }catch(e){if(seq===revision)await handleError(e);}
+    finally{busy=false;}
   }
   function react(id:number,r:Reaction){reactions={...reactions,[id]:reactions[id]===r?undefined:r};}
   async function moderate(news:News,operation:Operation){
@@ -91,12 +104,32 @@
     catch(e){if(seq===revision)await handleError(e);}
     finally{busy=false;}
   }
+  async function configureSource(id:number,body:SourceConfig){
+    if(busy||!session||!canAdmin())return false;
+    busy=true;error='';notice='';const seq=revision;
+    try{
+      const result=await api.configureSource(id,body,session.csrf);
+      if(seq!==revision)return false;
+      sources=sources.map(s=>s.id===id?result.item:s);notice='Тематики и авторы сохранены.';return true;
+    }catch(e){if(seq===revision)await handleError(e);return false;}
+    finally{busy=false;}
+  }
+  async function reorderSources(ids:number[]){
+    if(busy||!session||!canAdmin())return false;
+    busy=true;error='';notice='';const seq=revision;
+    try{
+      const result=await api.reorderSources(ids,session.csrf);
+      if(seq!==revision)return false;
+      sources=result.items;notice='Порядок источников сохранён.';return true;
+    }catch(e){if(seq===revision)await handleError(e);return false;}
+    finally{busy=false;}
+  }
   async function favorite(news:News){
     if(busy||!session?.role)return;
     busy=true;error='';
     const seq=revision;
     try{
-      const data=await api.favorite(news.id,!favoriteIds.includes(news.id),session.csrf);
+      const data=await api.favorite(news.id,!favoriteIds.includes(news.id),session.csrf,sortMode);
       if(seq===revision){
         favoriteIds=data.favorite_ids;
         if(page==='favorites'){items=data.items;player.syncQueue(items);modal?.close();}
@@ -135,16 +168,16 @@
 {:else}
   <Header role={session.role} login={session.user?.login||session.role} {page} {day} today={session.today} player={$player}
     onNavigate={navigate} onToday={goToday} onLogout={logout} onToggle={player.toggle} onMove={player.move} onSpeed={player.speed} onOpen={n=>{void modal?.open(n);}}/>
-  <main class="content">
+  <main class="content" class:sources-content={page==='sources'}>
     <p class="eyebrow">{page==='feed'||page==='favorites'?'ВАШ ИНФОРМАЦИОННЫЙ ПОТОК':'АДМИНИСТРИРОВАНИЕ'}</p>
     <h1>{headings[page]}</h1>
-    <p class="muted">{page==='sources'?'Управление доступностью источников для будущего парсера':page==='users'?'Учётные записи, роли и доступ':page==='server'?'Штатное обновление приложения на DEV-хосте':page==='favorites'?'Ваши сохранённые опубликованные новости за все дни':displayDay+' · '+(page==='manage'?'Проверка, согласование и публикация':'Демонстрационная лента · озвучка браузером')}</p>
+    <p class="muted">{page==='sources'?'Управление каналами, тематиками, авторами и приоритетами':page==='users'?'Учётные записи, роли и доступ':page==='server'?'Штатное обновление приложения на DEV-хосте':page==='favorites'?'Ваши сохранённые опубликованные новости за все дни':displayDay+' · '+(page==='manage'?'Проверка, согласование и публикация':'Демонстрационная лента · озвучка браузером')}</p>
     {#if notice}<p class="notice" role="status">{notice}</p>{/if}
     {#if error}<p class="error" role="alert">{error} <button on:click={()=>load(page,day,'none')}>Обновить</button></p>{/if}
     {#if forbidden}<section class="empty-state"><h2>Доступ запрещён</h2><button on:click={()=>navigate('feed')}>Вернуться в новости</button></section>
     {:else if loading}<p role="status" class="empty-state">Загрузка…</p>
     {:else if page==='sources'}
-      <SourcesTable {sources} {busy} onToggle={toggleSource}/>
+      <SourcesTable {sources} {busy} onToggle={toggleSource} onConfigure={configureSource} onReorder={reorderSources}/>
     {:else if page==='users'&&session.user}
       <UsersPanel {users} actor={session.user} {busy} onCreate={createUser} onEdit={editUser}/>
     {:else if page==='server'}
@@ -153,6 +186,10 @@
       {#if page==='manage'}
         <div class="summary" aria-label="Статусы за выбранный день">{#each statuses as status}<span class="news-status {status}">{statusLabels[status]}: {items.filter(n=>n.status===status).length}</span>{/each}</div>
       {/if}
+      <div class="news-sort"><span>Сортировка</span><div class="sort-buttons" role="group" aria-label="Сортировка новостей">
+        <button type="button" aria-pressed={sortMode==='source'} disabled={busy||loading} on:click={()=>changeSort('source')}>По источникам</button>
+        <button type="button" aria-pressed={sortMode==='topic'} disabled={busy||loading} on:click={()=>changeSort('topic')}>По тематикам</button>
+      </div></div>
       <div class="list-heading"><span>{page==='manage'?'Все материалы за день':page==='favorites'?'Сохранённые новости':'Опубликованные новости'}</span><span>{items.length} материалов</span></div>
       {#if !items.length&&!error}
         {#if page==='favorites'}

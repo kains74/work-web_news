@@ -82,11 +82,11 @@ def atomic_write(path, rows):
 class InvalidTransition(Exception):
     pass
 
-def get_news(day, include_unpublished=False):
+def get_news(day, include_unpublished=False, sort="source"):
     with locked("news") as path:
-        rows = read_rows(path, default_news)
-        return sorted([n for n in rows if n["date"] == day and (include_unpublished or n["status"] == "published")],
-                      key=lambda n: (n["time"], n["id"]), reverse=True)
+        rows = [n for n in read_rows(path, default_news)
+                if n["date"] == day and (include_unpublished or n["status"] == "published")]
+    return order_news(rows, sort)
 
 def change_news(news_id, day, operation):
     with locked("news") as path:
@@ -102,15 +102,75 @@ def change_news(news_id, day, operation):
         else:
             raise InvalidTransition()
         atomic_write(path, rows)
-        return row
+    return enrich_news(row, get_sources())
+
+# Source list order is the authoritative 1-based priority. The two
+# ordered lists are independent per source; unlisted values sort last.
+DEMO_TOPICS = {
+    "Технологии": ["Медицина", "Технологии", "Наука", "Экономика", "Образование"],
+    "Наука": ["Наука", "Медицина", "Технологии", "Образование", "Экономика"],
+    "Экономика": ["Экономика", "Технологии", "Наука"],
+}
+DEMO_AUTHORS = ["Автор 1 (демо)", "Автор 2 (демо)"]
+DEMO_ARTICLES = {
+    "Новые возможности искусственного интеллекта": "Технологии",
+    "Как меняется цифровая медицина": "Медицина",
+    "Исследования в области энергетики": "Наука",
+    "Автоматизация повседневных задач": "Технологии",
+    "Перспективы космических исследований": "Наука",
+    "Городские технологии будущего": "Технологии",
+    "Современные методы анализа данных": "Технологии",
+    "Развитие цифровых сервисов": "Технологии",
+    "Цифровые инструменты для образования": "Образование",
+    "Новые подходы к хранению энергии": "Наука",
+    "Как развиваются умные города": "Технологии",
+    "Технологии обработки больших данных": "Технологии",
+    "Исследования в области робототехники": "Наука",
+    "Развитие современных коммуникаций": "Технологии",
+    "Инструменты для научных исследований": "Наука",
+    "Перспективы автоматизации производства": "Экономика",
+}
+
+def normalized(value):
+    return value.strip().lower() if isinstance(value, str) else ""
+
+def validate_labels(values):
+    if len(values) > 100:
+        raise ValueError("Не более 100 значений в списке")
+    result, seen = [], set()
+    for value in values:
+        value = value.strip()
+        if not value or len(value) > 120:
+            raise ValueError("Значение должно содержать 1–120 символов")
+        key = normalized(value)
+        if key in seen:
+            raise ValueError("Повторяющиеся значения недопустимы")
+        seen.add(key)
+        result.append(value)
+    return result
+
+def normalize_sources(rows):
+    for i, row in enumerate(rows):
+        row["priority"] = i + 1
+        if "topics" not in row:
+            row["topics"] = list(DEMO_TOPICS.get(row["name"], []))
+        if "authors" not in row:
+            row["authors"] = list(DEMO_AUTHORS) if row["name"] in DEMO_TOPICS else []
+    return rows
+
+def read_sources(path):
+    rows = read_rows(path, default_sources)
+    # Backward-compatible enrichment of old JSON, without replacing IDs or flags.
+    # The enriched fields become persistent on the next administrative write.
+    return normalize_sources(rows)
 
 def get_sources():
     with locked("sources") as path:
-        return read_rows(path, default_sources)
+        return read_sources(path)
 
 def change_source(source_id, enabled):
     with locked("sources") as path:
-        rows = read_rows(path, default_sources)
+        rows = read_sources(path)
         row = next((s for s in rows if s["id"] == source_id), None)
         if row is None:
             raise KeyError(source_id)
@@ -118,7 +178,79 @@ def change_source(source_id, enabled):
         atomic_write(path, rows)
         return row
 
-def published_news():
+def configure_source(source_id, topics, authors):
+    topics, authors = validate_labels(topics), validate_labels(authors)
+    with locked("sources") as path:
+        rows = read_sources(path)
+        row = next((s for s in rows if s["id"] == source_id), None)
+        if row is None:
+            raise KeyError(source_id)
+        row.update(topics=topics, authors=authors)
+        atomic_write(path, rows)
+        return row
+
+def reorder_sources(ids):
+    with locked("sources") as path:
+        rows = read_sources(path)
+        by_id = {s["id"]: s for s in rows}
+        if len(ids) != len(rows) or set(ids) != set(by_id):
+            raise ValueError("Список источников изменился или содержит повторения. Обновите страницу.")
+        rows = normalize_sources([by_id[i] for i in ids])
+        atomic_write(path, rows)
+        return rows
+
+def source_for(news, sources):
+    source_id = news.get("source_id")
+    if source_id is not None:
+        return next((s for s in sources if s["id"] == source_id), None)
+    return next((s for s in sources if normalized(s["name"]) == normalized(news.get("source"))), None)
+
+def enrich_news(news, sources):
+    row = dict(news)
+    source = source_for(row, sources)
+    if source:
+        row["source_id"] = source["id"]
+        row["source"] = source["name"]
+    else:
+        row.setdefault("source_id", None)
+    # Only the known synthetic fixtures get synthetic author/topic metadata.
+    # Do not infer attribution for real articles, and never overwrite provided fields.
+    demo_topic = DEMO_ARTICLES.get(row.get("title"))
+    is_demo = demo_topic is not None and row.get("text", "").startswith("Демонстрационная новость: ")
+    row.setdefault("topic", demo_topic if is_demo else None)
+    row.setdefault("author", DEMO_AUTHORS[((row["id"]-1) // 2) % len(DEMO_AUTHORS)] if is_demo else None)
+    return row
+
+def rank_map(values):
+    return {normalized(value): i for i, value in enumerate(values)}
+
+def rank_of(ranks, value):
+    key = normalized(value)
+    return (ranks.get(key, len(ranks)), not bool(key), key)
+
+def order_news(rows, sort="source"):
+    sources = get_sources()
+    # A topic's global priority is its first occurrence across source lists.
+    global_topics = {}
+    source_by_id = {s["id"]: s for s in sources}
+    for source in sources:
+        for topic in source["topics"]:
+            global_topics.setdefault(normalized(topic), len(global_topics))
+    def priority(row):
+        source = source_by_id.get(row.get("source_id"))
+        source_rank = (source["priority"] if source else len(sources)+1,
+                       not bool(normalized(row.get("source"))), normalized(row.get("source")))
+        topic_rank = rank_of(rank_map(source["topics"]) if source else {}, row.get("topic"))
+        author_rank = rank_of(rank_map(source["authors"]) if source else {}, row.get("author"))
+        if sort == "topic":
+            return (rank_of(global_topics, row.get("topic")), source_rank, author_rank)
+        return (source_rank, topic_rank, author_rank)
+    enriched = [enrich_news(n, sources) for n in rows]
+    # Stable sort: newest date/time/ID wins only after the configured priorities.
+    enriched.sort(key=lambda n: (n["date"], n["time"], n["id"]), reverse=True)
+    return sorted(enriched, key=priority)
+
+def published_news(sort="source"):
     with locked("news") as path:
-        return sorted([n for n in read_rows(path, default_news) if n["status"] == "published"],
-                      key=lambda n: (n["date"], n["time"], n["id"]), reverse=True)
+        rows = [n for n in read_rows(path, default_news) if n["status"] == "published"]
+    return order_news(rows, sort)

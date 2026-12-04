@@ -76,6 +76,13 @@ class Moderation(BaseModel):
 class SourceChange(BaseModel):
     enabled: StrictBool
 
+class SourceConfig(BaseModel):
+    topics: list[str] = Field(max_length=100)
+    authors: list[str] = Field(max_length=100)
+
+class SourceOrder(BaseModel):
+    ids: list[int] = Field(max_length=10000)
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
@@ -99,11 +106,11 @@ def logout(request: Request):
     return session_info(request)
 
 @app.get("/api/news")
-def news(date: str | None = None, include_unpublished: bool = False, actor: dict = Depends(require_user)):
+def news(date: str | None = None, include_unpublished: bool = False, sort: Literal["source", "topic"] = "source", actor: dict = Depends(require_user)):
     if include_unpublished and actor["role"] not in ("Admin", "ServerAdmin"):
         raise HTTPException(403, "Доступ запрещён")
     day = storage.normalize_date(date)
-    return {"date": day, "items": storage.get_news(day, include_unpublished), "favorite_ids": accounts.favorite_ids(actor)}
+    return {"date": day, "items": storage.get_news(day, include_unpublished, sort), "favorite_ids": accounts.favorite_ids(actor)}
 
 @app.post("/api/news/{news_id}/status", dependencies=[Depends(require_admin), Depends(csrf)])
 def moderate(news_id: int, body: Moderation):
@@ -126,6 +133,22 @@ def source_status(source_id: int, body: SourceChange):
         return {"item": storage.change_source(source_id, body.enabled)}
     except KeyError:
         raise HTTPException(404, "Источник не найден")
+
+@app.post("/api/sources/order", dependencies=[Depends(require_admin), Depends(csrf)])
+def source_order(body: SourceOrder):
+    try:
+        return {"items": storage.reorder_sources(body.ids)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+@app.post("/api/sources/{source_id}/config", dependencies=[Depends(require_admin), Depends(csrf)])
+def source_config(source_id: int, body: SourceConfig):
+    try:
+        return {"item": storage.configure_source(source_id, body.topics, body.authors)}
+    except KeyError:
+        raise HTTPException(404, "Источник не найден")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 class UserCreate(BaseModel):
     login: str = Field(min_length=3, max_length=64)
@@ -164,15 +187,15 @@ def edit_user(user_id: str, body: UserEdit, request: Request, actor: dict = Depe
         raise HTTPException(400, str(exc))
 
 @app.get("/api/favorites")
-def favorites(actor: dict = Depends(require_user)):
+def favorites(sort: Literal["source", "topic"] = "source", actor: dict = Depends(require_user)):
     ids = accounts.favorite_ids(actor)
-    return {"items": [n for n in storage.published_news() if n["id"] in ids], "favorite_ids": ids}
+    return {"items": [n for n in storage.published_news(sort) if n["id"] in ids], "favorite_ids": ids}
 
 @app.post("/api/favorites/{news_id}", dependencies=[Depends(csrf)])
-def favorite(news_id: int, body: FavoriteChange, actor: dict = Depends(require_user)):
+def favorite(news_id: int, body: FavoriteChange, sort: Literal["source", "topic"] = "source", actor: dict = Depends(require_user)):
     try:
         ids = accounts.set_favorite(actor, news_id, body.enabled)
-        return {"items": [n for n in storage.published_news() if n["id"] in ids], "favorite_ids": ids}
+        return {"items": [n for n in storage.published_news(sort) if n["id"] in ids], "favorite_ids": ids}
     except KeyError:
         raise HTTPException(404, "Новость не опубликована или не найдена")
 

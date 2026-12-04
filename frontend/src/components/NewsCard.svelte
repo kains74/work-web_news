@@ -16,10 +16,10 @@
   export let onModerate:(news:News,operation:Operation)=>void;
 </script>
 <article class="news" class:current>
-  <div class="meta">{news.source} <span>·</span> {#if showDate}{news.date.split('-').reverse().join('.')} <span>·</span> {/if}{news.time}{#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{:else}<button class="favorite-star" class:selected={favorite} disabled={busy} aria-label={favorite?'Убрать из избранного':'Добавить в избранное'} aria-pressed={favorite} title={favorite?'Убрать из избранного':'Добавить в избранное'} on:click={()=>onFavorite(news)}>{favorite?'★':'☆'}</button>{/if}</div>
+  <div class="meta">{#if showDate}{news.date.split('-').reverse().join('.')} <span>·</span> {/if}{news.time}{#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{:else}<button class="favorite-star" class:selected={favorite} disabled={busy} aria-label={favorite?'Убрать из избранного':'Добавить в избранное'} aria-pressed={favorite} title={favorite?'Убрать из избранного':'Добавить в избранное'} on:click={()=>onFavorite(news)}>{favorite?'★':'☆'}</button>{/if}</div>
   <button class="headline" on:click={()=>onOpen(news)}>{news.title}</button>
   <button class="excerpt" on:click={()=>onOpen(news)}>{news.text}</button>
-  <div class="actions">
+  <div class="news-footer"><div class="actions">
     <button class="listen" on:click={()=>onListen(news.id)}>{current&&playing?'Ⅱ Пауза':'▶ Слушать'}</button>
     {#if manage}
       {#if news.status==='published'}<button class="withdraw-button" disabled={busy} on:click={()=>onModerate(news,'withdraw')}>Снять с публикации</button>
@@ -28,5 +28,11 @@
       <button class="reaction" aria-label="Нравится" aria-pressed={reaction==='like'} on:click={()=>onReact(news.id,'like')}>♡ Нравится</button>
       <button class="reaction" aria-label="Не нравится" aria-pressed={reaction==='dislike'} on:click={()=>onReact(news.id,'dislike')}>− Не нравится</button>
     {/if}
+  </div>
+    <div class="news-attribution" aria-label="Источник, тематика и автор">
+      <span><strong>Источник:</strong> {news.source||'Не указан'}</span>
+      <span><strong>Тематика:</strong> {news.topic||'Не указана'}</span>
+      <span><strong>Автор:</strong> {news.author||'Не указан'}</span>
+    </div>
   </div>
 </article>

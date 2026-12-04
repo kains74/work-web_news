@@ -75,5 +75,55 @@ class ApiTests(unittest.TestCase):
             s=self.login(server,"ServerAdmin","test-server-admin-long")
             self.assertEqual(server.get("/api/server/update").status_code,200)
             self.assertEqual(server.post(f"/api/users/{s['user']['id']}",json={"role":"User","enabled":True},headers={"X-CSRF-Token":s["csrf"]}).status_code,409)
+    def test_source_priorities_metadata_and_favorites_order(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        ah, uh = {"X-CSRF-Token": a["csrf"]}, {"X-CSRF-Token": u["csrf"]}
+        day = a["today"]
+        # Simulate legacy source and news JSON from the earlier MVP.
+        with storage.locked("sources") as path:
+            storage.atomic_write(path, [
+                {"id": 1, "name": "Канал A", "enabled": True},
+                {"id": 2, "name": "Канал B", "enabled": False},
+            ])
+        with storage.locked("news") as path:
+            storage.atomic_write(path, [
+                {"id": i, "source": channel, "date": day, "time": time, "title": str(i),
+                 "text": "Тест", "status": "published", "audio_url": None, "published_at": None,
+                 **meta}
+                for i, channel, time, meta in [
+                    (1, "Канал A", "12:00", {"topic":"Медицина", "author":"А"}),
+                    (2, "Канал A", "11:00", {"topic":"Медицина", "author":"Б"}),
+                    (3, "Канал A", "10:00", {"topic":"Наука", "author":"А"}),
+                    (4, "Канал B", "09:00", {"topic":"Медицина", "author":"В"}),
+                    (5, "Канал B", "08:00", {"topic":"Наука", "author":"В"}),
+                    (6, "Старый канал", "13:00", {}),
+                ]
+            ])
+        get = self.admin.get("/api/sources").json()["items"]
+        self.assertEqual([s["priority"] for s in get], [1,2])
+        self.assertEqual(get[0]["topics"], [])
+        self.assertFalse(get[1]["enabled"])
+        config = {"topics":["Наука","Медицина"], "authors":["Б","А"]}
+        self.assertEqual(self.user.post("/api/sources/1/config",json=config,headers=uh).status_code,403)
+        self.assertEqual(self.admin.post("/api/sources/1/config",json=config).status_code,403)
+        self.assertEqual(self.admin.post("/api/sources/1/config",json=config,headers=ah).status_code,200)
+        self.assertEqual(self.admin.post("/api/sources/2/config",json={"topics":["Медицина","Наука"],"authors":["В"]},headers=ah).status_code,200)
+        self.assertEqual(self.admin.post("/api/sources/1/config",json={"topics":["Наука"," наука "],"authors":[]},headers=ah).status_code,400)
+        self.assertEqual(self.admin.post("/api/sources/order",json={"ids":[1,1]},headers=ah).status_code,409)
+        def feed(mode):
+            return self.user.get("/api/news",params={"date":day,"sort":mode}).json()["items"]
+        self.assertEqual([n["id"] for n in feed("source")],[3,2,1,4,5,6])
+        self.assertEqual([n["id"] for n in feed("topic")],[3,5,2,1,4,6])
+        self.assertIsNone(feed("source")[-1]["author"])
+        self.assertEqual(feed("source")[0]["source_id"],1)
+        self.assertEqual(self.admin.post("/api/sources/order",json={"ids":[2,1]},headers=ah).status_code,200)
+        self.assertEqual([n["id"] for n in feed("source")],[4,5,3,2,1,6])
+        self.assertEqual([n["id"] for n in feed("topic")],[4,2,1,5,3,6])
+        for news_id in (1,3,4):
+            self.assertEqual(self.user.post(f"/api/favorites/{news_id}?sort=topic",json={"enabled":True},headers=uh).status_code,200)
+        self.assertEqual([n["id"] for n in self.user.get("/api/favorites?sort=topic").json()["items"]],[4,1,3])
+        self.assertEqual([s["id"] for s in storage.get_sources()],[2,1])
+        self.assertFalse(storage.get_sources()[0]["enabled"])
 if __name__ == "__main__":
     unittest.main()
