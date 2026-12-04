@@ -270,5 +270,52 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(edited.json()["item"]["page_url"],"https://example.org/new-feed")
         self.assertEqual(edited.json()["item"]["key"],"example:feed")
         self.assertEqual(edited.json()["item"]["kind"],"rss")
+    def test_source_rename_preserves_legacy_links(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        ah, uh = {"X-CSRF-Token": a["csrf"]}, {"X-CSRF-Token": u["csrf"]}
+        route = "/api/sources/1/config"
+        with storage.locked("sources") as path:
+            storage.atomic_write(path, [
+                {"id":1,"name":"Технологии","key":"feed:1","kind":"rss",
+                 "url":"https://example.org/old","enabled":True},
+                {"id":2,"name":"Наука","enabled":True},
+            ])
+        before = self.admin.get("/api/sources").json()["items"][0]
+        day = a["today"]
+        def feed():
+            return self.user.get("/api/news",params={"date":day}).json()["items"]
+        old_news = feed()
+        selected = next(n for n in old_news if n["source_id"]==1)
+        self.assertEqual(self.user.post(f"/api/favorites/{selected['id']}",json={"enabled":True},headers=uh).status_code,200)
+        body = {"topics":before["topics"],"authors":before["authors"],"name":"  Новое название  "}
+        self.assertEqual(self.user.post(route,json=body,headers=uh).status_code,403)
+        self.assertEqual(self.admin.post(route,json=body).status_code,403)
+        self.assertEqual(self.admin.post(route,json={**body,"name":" "},headers=ah).status_code,400)
+        self.assertEqual(self.admin.post(route,json={**body,"name":" наука "},headers=ah).status_code,409)
+        result = self.admin.post(route,json=body,headers=ah)
+        self.assertEqual(result.status_code,200)
+        saved = result.json()["item"]
+        self.assertEqual(saved["name"],"Новое название")
+        for field in ("id","key","kind","url","page_url","priority","topics","authors","enabled","details"):
+            self.assertEqual(saved[field],before[field])
+        self.assertEqual([n["id"] for n in feed()],[n["id"] for n in old_news])
+        self.assertTrue(all(n["source"]=="Новое название" for n in feed() if n["source_id"]==1))
+        self.assertEqual(self.user.get("/api/favorites").json()["items"][0]["source"],"Новое название")
+        edited = self.admin.post(route,json={**body,"name":"Итоговое название","url":"https://example.org/new"},headers=ah)
+        self.assertEqual(edited.status_code,200)
+        rows = storage.get_sources()
+        for previous in ("Технологии","Новое название","https://example.org/old","https://example.org/new"):
+            self.assertEqual(storage.source_for({"source":previous},rows)["id"],1)
+        self.assertEqual(storage.source_for({"source_key":"feed:1"},rows)["id"],1)
+        self.assertEqual(self.admin.post("/api/sources",json={"url":"https://example.org/another","name":"Технологии"},headers=ah).status_code,409)
+        self.assertEqual(self.admin.post("/api/sources",json={"url":"https://example.org/old"},headers=ah).status_code,409)
+        made = self.admin.post("/api/sources",json={"url":"https://example.org/another","name":"Другой ресурс"},headers=ah)
+        self.assertEqual(made.status_code,201)
+        self.assertEqual(made.json()["item"]["name"],"Другой ресурс")
+        self.assertEqual(made.json()["item"]["url"],"https://example.org/another")
+        made = self.admin.post("/api/sources",json={"url":"https://example.org/default"},headers=ah)
+        self.assertEqual(made.status_code,201)
+        self.assertEqual(made.json()["item"]["name"],"https://example.org/default")
 if __name__ == "__main__":
     unittest.main()

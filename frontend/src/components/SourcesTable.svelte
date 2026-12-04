@@ -8,7 +8,7 @@
   export let onToggle:(source:Source,details?:string)=>Promise<boolean>;
   export let onReorder:(ids:number[])=>Promise<boolean>;
   export let onConfigure:(id:number,body:SourceConfig)=>Promise<boolean>;
-  let editing:Source|null=null, creating=false, enabled=true, topics:string[]=[], authors:string[]=[], url='', details='';
+  let editing:Source|null=null, creating=false, enabled=true, topics:string[]=[], authors:string[]=[], name='', url='', details='';
   let disabling:Source|null=null, disableReason='';
   $: formOpen=creating||!!editing||!!disabling;
   let globalTopics:string[]=[];
@@ -20,16 +20,16 @@
   $: globalTopics=collectTopics(sources);
   function open(source:Source){
     creating=false;editing=source;enabled=source.enabled;topics=[...source.topics];authors=[...source.authors];
-    url=source.url||'';details=source.details||'';
+    name=source.name;url=source.url||'';details=source.details||'';
   }
   function beginCreate(){
     if(busy||formOpen)return;
-    creating=true;editing=null;enabled=true;topics=[];authors=[];url='';details='';
+    creating=true;editing=null;enabled=true;topics=[];authors=[];name='';url='';details='';
   }
   function cancelEdit(){creating=false;editing=null;}
   async function save(){
-    if(busy||(!enabled&&!details.trim()))return;
-    const fields={topics,authors,url:url.trim(),details:details.trim()};
+    if(busy||(!enabled&&!details.trim())||(!creating&&!name.trim()))return;
+    const fields={topics,authors,url:url.trim(),details:details.trim(),...(name.trim()?{name:name.trim()}:{})};
     if(creating){
       if(!fields.url)return;
       if(await onCreate({...fields,enabled}))cancelEdit();
@@ -56,7 +56,8 @@
   {#if creating||editing}
     <form class="user-form source-edit" on:submit|preventDefault={save}>
       <h2>{creating?'Новый источник':'Настройка: '+(editing?.name||'')}</h2>
-      <label>URL ресурса<input type="url" maxlength="2048" placeholder="https://example.org/news" bind:value={url} required={creating} disabled={busy}><small>{creating?'Обязательный HTTP(S)-адрес сайта, канала или RSS-ленты. Он будет названием нового источника.':'Ссылка на сайт, канал или RSS-ленту. Если адрес неизвестен, оставьте поле пустым.'}</small></label>
+      <label>Название источника<input type="text" maxlength="2048" bind:value={name} required={!creating} disabled={busy} placeholder="Например, Наука и жизнь"><small>{creating?'Если оставить пустым, названием станет URL.':'Изменение названия не меняет идентификатор и связь с новостями.'}</small></label>
+      <label>URL ресурса<input type="url" maxlength="2048" placeholder="https://example.org/news" bind:value={url} required={creating} disabled={busy}><small>{creating?'Обязательный HTTP(S)-адрес сайта, канала или RSS-ленты.':'Ссылка на сайт, канал или RSS-ленту. Если адрес неизвестен, оставьте поле пустым.'}</small></label>
       {#if creating}
         <label class="check-row"><input type="checkbox" bind:checked={enabled} disabled={busy}> Источник включён</label>
         <small>Новый источник добавляется в конец списка. Его приоритет можно изменить стрелками после сохранения.</small>
@@ -68,7 +69,7 @@
           <OrderedLabels label="Авторы" values={authors} disabled={busy} onChange={v=>authors=v}/>
         {/key}
       </div>
-      <div class="actions"><button class="primary" type="submit" disabled={busy||(creating&&!url.trim())||(!enabled&&!details.trim())}>{creating?'Добавить источник':'Сохранить'}</button><button type="button" disabled={busy} on:click={cancelEdit}>Отмена</button></div>
+      <div class="actions"><button class="primary" type="submit" disabled={busy||(creating&&!url.trim())||(!creating&&!name.trim())||(!enabled&&!details.trim())}>{creating?'Добавить источник':'Сохранить'}</button><button type="button" disabled={busy} on:click={cancelEdit}>Отмена</button></div>
     </form>
   {/if}
   {#if disabling}
@@ -80,14 +81,14 @@
     </form>
   {/if}
   <div class="source-table-wrap">
-    <table class="source-table"><thead><tr><th>Приоритет</th><th>Источник / URL</th><th>Тематики</th><th>Авторы</th><th>Статус</th><th>Подробнее</th><th>Настройка</th></tr></thead>
+    <table class="source-table"><thead><tr><th>Приоритет</th><th>Название / URL</th><th>Тематики</th><th>Авторы</th><th>Статус</th><th>Подробнее</th><th>Настройка</th></tr></thead>
     <tbody>{#each sources as source,i (source.id)}
       <tr>
         <td class="source-priority"><span class="mobile-label">Приоритет</span><strong>{source.priority}</strong><div class="priority-controls">
           <button type="button" disabled={busy||formOpen||i===0} aria-label={'Выше: '+source.name} title="Выше" on:click={()=>move(i,-1)}>↑</button>
           <button type="button" disabled={busy||formOpen||i===sources.length-1} aria-label={'Ниже: '+source.name} title="Ниже" on:click={()=>move(i,1)}>↓</button>
         </div></td>
-        <td class="source-name"><span class="mobile-label">Источник / URL</span><strong><SourceLink name={source.name} url={source.url}/></strong>{#if source.url&&source.url!==source.name}<small class="source-legacy-name">{source.name}</small>{:else if !source.url}<small class="source-legacy-name">URL не задан</small>{/if}{#if source.kind}<small class="source-legacy-name">Тип: {source.kind}</small>{/if}</td>
+        <td class="source-name"><span class="mobile-label">Название / URL</span>{#if source.url===source.name}<strong><SourceLink name={source.name} url={source.url}/></strong>{:else}<strong>{source.name}</strong><small class="source-legacy-name">{#if source.url}<SourceLink name={source.name} url={source.url}/>{:else}URL не задан{/if}</small>{/if}{#if source.kind}<small class="source-legacy-name">Тип: {source.kind}</small>{/if}</td>
         <td><span class="mobile-label">Тематики</span><ol class="priority-preview">{#each source.topics as topic}<li>{topic}</li>{:else}<li class="muted">Не настроено</li>{/each}</ol></td>
         <td><span class="mobile-label">Авторы</span><ol class="priority-preview">{#each source.authors as author}<li>{author}</li>{:else}<li class="muted">Не настроено</li>{/each}</ol></td>
         <td><span class="mobile-label">Статус</span><button type="button" role="switch" aria-checked={source.enabled} class="switch" class:on={source.enabled} disabled={busy||formOpen} on:click={()=>toggle(source)}>{source.enabled?'Включён':'Выключен'}</button></td>

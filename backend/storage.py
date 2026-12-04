@@ -190,6 +190,33 @@ def source_url_key(value):
     # Do not lowercase paths or queries: different feeds can share a host.
     return (scheme, parts.hostname.lower(), port, parts.path or "/", parts.query, parts.fragment)
 
+def source_aliases(row):
+    return [row["name"], *row.get("legacy_names", [])]
+
+def source_addresses(row):
+    return [row["url"], *source_aliases(row)]
+
+def validate_source_name(value):
+    value = value.strip()
+    if not value or len(value) > 2048 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError("Название источника должно содержать 1–2048 символов без управляющих символов")
+    return value
+
+def ensure_unique_source_name(rows, name, exclude_id=None):
+    if source_url_key(name) is not None:
+        ensure_unique_source_url(rows, name, exclude_id)
+        return
+    key = normalized(name)
+    for row in rows:
+        if row["id"] == exclude_id:
+            continue
+        if any(source_url_key(alias) is None and normalized(alias) == key for alias in source_aliases(row)):
+            raise DuplicateSource("Название источника уже используется, в том числе в ранее собранных новостях")
+
+def remember_source_alias(row, value):
+    if value and value not in row["legacy_names"]:
+        row["legacy_names"].append(value)
+
 def ensure_unique_source_url(rows, url, exclude_id=None):
     key = source_url_key(url)
     if key is None:
@@ -199,7 +226,7 @@ def ensure_unique_source_url(rows, url, exclude_id=None):
             continue
         # Reserve legacy names that are URLs too, so existing articles keep
         # their source association when an administrator edits a resource URL.
-        if key in (source_url_key(row["url"]), source_url_key(row["name"])):
+        if any(key == source_url_key(value) for value in source_addresses(row)):
             raise DuplicateSource("Источник с таким URL уже существует или используется в прежних новостях")
 
 def validate_source_details(value):
@@ -217,6 +244,7 @@ def normalize_sources(rows):
             row["url"] = safe_source_url(row["url"])
         # Additive read-model aliases only; no invented parser identity or kind.
         row["page_url"] = row["url"]
+        row.setdefault("legacy_names", [])
         row.setdefault("key", None)
         row.setdefault("kind", None)
         row.setdefault("details", "")
@@ -236,10 +264,11 @@ def get_sources():
     with locked("sources") as path:
         return read_sources(path)
 
-def create_source(url, topics, authors, enabled=True, details=""):
+def create_source(url, topics, authors, enabled=True, details="", name=None):
     url = validate_source_url(url)
     if not url:
         raise ValueError("Укажите URL ресурса")
+    name = validate_source_name(name) if name is not None else url
     topics, authors = validate_labels(topics), validate_labels(authors)
     details = validate_source_details(details)
     if not enabled and not details:
@@ -249,8 +278,9 @@ def create_source(url, topics, authors, enabled=True, details=""):
         if len(rows) >= 10000:
             raise ValueError("Достигнуто максимальное количество источников")
         ensure_unique_source_url(rows, url)
+        ensure_unique_source_name(rows, name)
         row = {"id": max((s["id"] for s in rows), default=0) + 1,
-               "name": url, "url": url, "enabled": enabled,
+               "name": name, "url": url, "enabled": enabled,
                "priority": len(rows) + 1, "topics": topics, "authors": authors,
                "details": details}
         rows.append(row)
@@ -274,7 +304,7 @@ def change_source(source_id, enabled, details=None):
         atomic_write(path, rows)
         return row
 
-def configure_source(source_id, topics, authors, url=None, details=None):
+def configure_source(source_id, topics, authors, url=None, details=None, name=None):
     topics, authors = validate_labels(topics), validate_labels(authors)
     with locked("sources") as path:
         rows = read_sources(path)
@@ -285,8 +315,15 @@ def configure_source(source_id, topics, authors, url=None, details=None):
             new_url = validate_source_url(url)
             if new_url != row["url"]:
                 ensure_unique_source_url(rows, new_url, exclude_id=source_id)
+                remember_source_alias(row, row["url"])
             row["url"] = new_url
             row["page_url"] = new_url
+        if name is not None:
+            new_name = validate_source_name(name)
+            if new_name != row["name"]:
+                ensure_unique_source_name(rows, new_name, exclude_id=source_id)
+                remember_source_alias(row, row["name"])
+                row["name"] = new_name
         if details is not None:
             reason = validate_source_details(details)
             if not row["enabled"] and not reason:
@@ -318,12 +355,12 @@ def source_for(news, sources):
     for raw in (news.get("source_url"), news.get("source")):
         key = source_url_key(raw)
         if key is not None:
-            matched = next((s for s in sources if key in (source_url_key(s["url"]), source_url_key(s["name"]))), None)
+            matched = next((s for s in sources if any(key == source_url_key(value) for value in source_addresses(s))), None)
             if matched:
                 return matched
     if source_url_key(news.get("source")) is not None:
         return None
-    return next((s for s in sources if normalized(s["name"]) == normalized(news.get("source"))), None)
+    return next((s for s in sources if any(source_url_key(alias) is None and normalized(alias) == normalized(news.get("source")) for alias in source_aliases(s))), None)
 
 def enrich_news(news, sources):
     row = dict(news)

@@ -31,7 +31,7 @@
     {/if}
   </div>
     <div class="news-attribution" aria-label="Источник, тематика и автор">
-      <span><strong>Источник:</strong> <SourceLink name={news.source} url={news.source_url}/></span>
+      <span><strong>Источник:</strong> {#if news.source_url&&news.source!==news.source_url}{news.source} · {/if}<SourceLink name={news.source} url={news.source_url}/></span>
       <span><strong>Тематика:</strong> {news.topic||'Не указана'}</span>
       <span><strong>Автор:</strong> {news.author||'Не указан'}</span>
     </div>

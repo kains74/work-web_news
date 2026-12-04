@@ -78,12 +78,14 @@ class SourceChange(BaseModel):
     details: str | None = Field(default=None, max_length=2000)
 
 class SourceConfig(BaseModel):
+    name: str | None = Field(default=None, max_length=2048)
     topics: list[str] = Field(max_length=100)
     authors: list[str] = Field(max_length=100)
     url: str | None = Field(default=None, max_length=2048)
     details: str | None = Field(default=None, max_length=2000)
 
 class SourceCreate(BaseModel):
+    name: str | None = Field(default=None, max_length=2048)
     url: str = Field(min_length=1, max_length=2048)
     topics: list[str] = Field(default_factory=list, max_length=100)
     authors: list[str] = Field(default_factory=list, max_length=100)
@@ -140,7 +142,7 @@ def sources():
 @app.post("/api/sources", dependencies=[Depends(require_admin), Depends(csrf)], status_code=201)
 def source_create(body: SourceCreate):
     try:
-        item, items = storage.create_source(body.url, body.topics, body.authors, body.enabled, body.details)
+        item, items = storage.create_source(body.url, body.topics, body.authors, body.enabled, body.details, body.name)
         return {"item": item, "items": items}
     except storage.DuplicateSource as exc:
         raise HTTPException(409, str(exc))
@@ -166,7 +168,7 @@ def source_order(body: SourceOrder):
 @app.post("/api/sources/{source_id}/config", dependencies=[Depends(require_admin), Depends(csrf)])
 def source_config(source_id: int, body: SourceConfig):
     try:
-        return {"item": storage.configure_source(source_id, body.topics, body.authors, body.url, body.details)}
+        return {"item": storage.configure_source(source_id, body.topics, body.authors, body.url, body.details, body.name)}
     except storage.DuplicateSource as exc:
         raise HTTPException(409, str(exc))
     except KeyError:
