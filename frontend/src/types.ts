@@ -18,9 +18,11 @@ export const roleLabels:Record<Role,string>={User:'Пользователь',Adm
 export interface News {
   id: number; date: string; title: string; source: string; time: string;
   source_id: number | null; source_url: string | null; topic: string | null; author: string | null;
+  source_key?: string | null; external_id?: string | null; original_url?: string | null;
+  transcript_url?: string | null; source_published_on?: string | null; source_published_at?: string | null;
   text: string; audio_url: string | null; status: NewsStatus; published_at: string | null;
 }
-export interface Source { id: number; name: string; url: string | null; details: string; enabled: boolean; priority: number; topics: string[]; authors: string[] }
+export interface Source { id: number; name: string; url: string | null; key?: string | null; kind?: string | null; page_url?: string | null; details: string; enabled: boolean; priority: number; topics: string[]; authors: string[] }
 export interface SourceConfig { topics: string[]; authors: string[]; url?: string; details?: string }
 export interface SourceCreate { url: string; topics: string[]; authors: string[]; enabled: boolean; details: string }
 export const statusLabels: Record<NewsStatus, string> = {

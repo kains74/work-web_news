@@ -212,9 +212,13 @@ def normalize_sources(rows):
     for i, row in enumerate(rows):
         row["priority"] = i + 1
         if "url" not in row:
-            row["url"] = safe_source_url(row["name"])
+            row["url"] = safe_source_url(row.get("page_url")) or safe_source_url(row["name"])
         else:
             row["url"] = safe_source_url(row["url"])
+        # Additive read-model aliases only; no invented parser identity or kind.
+        row["page_url"] = row["url"]
+        row.setdefault("key", None)
+        row.setdefault("kind", None)
         row.setdefault("details", "")
         if "topics" not in row:
             row["topics"] = list(DEMO_TOPICS.get(row["name"], []))
@@ -250,6 +254,7 @@ def create_source(url, topics, authors, enabled=True, details=""):
                "priority": len(rows) + 1, "topics": topics, "authors": authors,
                "details": details}
         rows.append(row)
+        normalize_sources(rows)
         atomic_write(path, rows)
         return row, rows
 
@@ -281,6 +286,7 @@ def configure_source(source_id, topics, authors, url=None, details=None):
             if new_url != row["url"]:
                 ensure_unique_source_url(rows, new_url, exclude_id=source_id)
             row["url"] = new_url
+            row["page_url"] = new_url
         if details is not None:
             reason = validate_source_details(details)
             if not row["enabled"] and not reason:
@@ -301,6 +307,9 @@ def reorder_sources(ids):
         return rows
 
 def source_for(news, sources):
+    source_key = news.get("source_key")
+    if isinstance(source_key, str) and source_key:
+        return next((s for s in sources if s.get("key") == source_key), None)
     source_id = news.get("source_id")
     if source_id is not None:
         return next((s for s in sources if s["id"] == source_id), None)
@@ -323,9 +332,18 @@ def enrich_news(news, sources):
         row["source_id"] = source["id"]
         row["source"] = source["name"]
         row["source_url"] = source["url"]
+        row["source_key"] = source.get("key")
     else:
         row.setdefault("source_id", None)
         row["source_url"] = safe_source_url(row.get("source_url")) or safe_source_url(row.get("source"))
+    row.setdefault("source_key", None)
+    row.setdefault("external_id", None)
+    row["original_url"] = safe_source_url(row.get("original_url"))
+    row.setdefault("transcript_url", None)
+    # Never reinterpret the existing portal publication timestamp as the
+    # publication time on the original resource. These are separate dates.
+    row.setdefault("source_published_on", row.get("published_on"))
+    row.setdefault("source_published_at", None)
     # Only the known synthetic fixtures get synthetic author/topic metadata.
     # Do not infer attribution for real articles, and never overwrite provided fields.
     demo_topic = DEMO_ARTICLES.get(row.get("title"))

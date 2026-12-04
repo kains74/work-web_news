@@ -223,5 +223,52 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in storage.get_sources()],order)
         self.assertEqual(storage.get_sources()[0]["priority"],1)
         self.assertEqual(storage.get_sources()[0]["url"],payload["url"])
+    def test_backend_metadata_compatibility(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        day = a["today"]
+        ah = {"X-CSRF-Token": a["csrf"]}
+        with storage.locked("sources") as path:
+            storage.atomic_write(path, [
+                {"id":1,"name":"Канал","key":"example:feed","kind":"rss",
+                 "page_url":"https://example.org/feed","enabled":True},
+                {"id":2,"name":"Старый канал","enabled":True},
+            ])
+        with storage.locked("news") as path:
+            storage.atomic_write(path, [
+                {"id":1,"source":"Канал","source_key":"example:feed","date":day,
+                 "time":"12:00","title":"Материал","text":"Текст","status":"published",
+                 "audio_url":None,"published_at":"2026-12-02T08:00:00+00:00",
+                 "external_id":"123","original_url":"https://example.org/article/123",
+                 "published_on":"2026-11-30","source_published_at":"2026-11-30T10:00:00+00:00",
+                 "transcript_url":"/media/transcript/123","author":"Автор"},
+                {"id":2,"source":"Старый канал","date":day,"time":"11:00","title":"Старый материал",
+                 "text":"Текст","status":"published","audio_url":None,"published_at":None,
+                 "original_url":"javascript:alert(1)"},
+            ])
+        sources = self.admin.get("/api/sources").json()["items"]
+        self.assertEqual(sources[0]["page_url"],sources[0]["url"])
+        self.assertEqual(sources[0]["key"],"example:feed")
+        self.assertEqual(sources[0]["kind"],"rss")
+        self.assertIsNone(sources[1]["key"])
+        self.assertIsNone(sources[1]["kind"])
+        items = {n["id"]:n for n in self.user.get("/api/news",params={"date":day}).json()["items"]}
+        item = items[1]
+        self.assertEqual(item["source_id"],1)
+        self.assertEqual(item["source_key"],"example:feed")
+        self.assertEqual(item["original_url"],"https://example.org/article/123")
+        self.assertEqual(item["transcript_url"],"/media/transcript/123")
+        self.assertEqual(item["source_published_on"],"2026-11-30")
+        self.assertEqual(item["source_published_at"],"2026-11-30T10:00:00+00:00")
+        self.assertEqual(item["published_at"],"2026-12-02T08:00:00+00:00")
+        self.assertEqual(item["date"],day)
+        self.assertIsNone(items[2]["original_url"])
+        self.assertIsNone(items[2]["source_published_at"])
+        self.assertIsNone(items[2]["source_published_on"])
+        edited = self.admin.post("/api/sources/1/config",json={"url":"https://example.org/new-feed","topics":[],"authors":[]},headers=ah)
+        self.assertEqual(edited.status_code,200)
+        self.assertEqual(edited.json()["item"]["page_url"],"https://example.org/new-feed")
+        self.assertEqual(edited.json()["item"]["key"],"example:feed")
+        self.assertEqual(edited.json()["item"]["kind"],"rss")
 if __name__ == "__main__":
     unittest.main()

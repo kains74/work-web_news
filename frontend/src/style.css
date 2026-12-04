@@ -120,3 +120,7 @@
 .source-panel .source-edit h2{overflow-wrap:anywhere}
 .source-panel .source-edit input[type=url]{min-width:0;max-width:100%}
 .source-panel .source-edit .check-row{font-weight:550}
+
+/* MVP 0.5.4: optional original publication metadata. */
+.original-meta{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px;color:#68758a;overflow-wrap:anywhere;margin:8px 0}
+.original-meta span,.original-meta a{min-width:0;max-width:100%;overflow-wrap:anywhere}

@@ -87,7 +87,7 @@
           <button type="button" disabled={busy||formOpen||i===0} aria-label={'Выше: '+source.name} title="Выше" on:click={()=>move(i,-1)}>↑</button>
           <button type="button" disabled={busy||formOpen||i===sources.length-1} aria-label={'Ниже: '+source.name} title="Ниже" on:click={()=>move(i,1)}>↓</button>
         </div></td>
-        <td class="source-name"><span class="mobile-label">Источник / URL</span><strong><SourceLink name={source.name} url={source.url}/></strong>{#if source.url&&source.url!==source.name}<small class="source-legacy-name">{source.name}</small>{:else if !source.url}<small class="source-legacy-name">URL не задан</small>{/if}</td>
+        <td class="source-name"><span class="mobile-label">Источник / URL</span><strong><SourceLink name={source.name} url={source.url}/></strong>{#if source.url&&source.url!==source.name}<small class="source-legacy-name">{source.name}</small>{:else if !source.url}<small class="source-legacy-name">URL не задан</small>{/if}{#if source.kind}<small class="source-legacy-name">Тип: {source.kind}</small>{/if}</td>
         <td><span class="mobile-label">Тематики</span><ol class="priority-preview">{#each source.topics as topic}<li>{topic}</li>{:else}<li class="muted">Не настроено</li>{/each}</ol></td>
         <td><span class="mobile-label">Авторы</span><ol class="priority-preview">{#each source.authors as author}<li>{author}</li>{:else}<li class="muted">Не настроено</li>{/each}</ol></td>
         <td><span class="mobile-label">Статус</span><button type="button" role="switch" aria-checked={source.enabled} class="switch" class:on={source.enabled} disabled={busy||formOpen} on:click={()=>toggle(source)}>{source.enabled?'Включён':'Выключен'}</button></td>
