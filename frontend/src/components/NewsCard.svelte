@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { News, Reaction, Operation } from '../types';
   import { statusLabels } from '../types';
+  import SourceLink from './SourceLink.svelte';
   export let news:News;
   export let manage=false;
   export let current=false;
@@ -30,7 +31,7 @@
     {/if}
   </div>
     <div class="news-attribution" aria-label="Источник, тематика и автор">
-      <span><strong>Источник:</strong> {news.source||'Не указан'}</span>
+      <span><strong>Источник:</strong> <SourceLink name={news.source} url={news.source_url}/></span>
       <span><strong>Тематика:</strong> {news.topic||'Не указана'}</span>
       <span><strong>Автор:</strong> {news.author||'Не указан'}</span>
     </div>

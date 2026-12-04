@@ -75,10 +75,13 @@ class Moderation(BaseModel):
 
 class SourceChange(BaseModel):
     enabled: StrictBool
+    details: str | None = Field(default=None, max_length=2000)
 
 class SourceConfig(BaseModel):
     topics: list[str] = Field(max_length=100)
     authors: list[str] = Field(max_length=100)
+    url: str | None = Field(default=None, max_length=2048)
+    details: str | None = Field(default=None, max_length=2000)
 
 class SourceOrder(BaseModel):
     ids: list[int] = Field(max_length=10000)
@@ -130,9 +133,11 @@ def sources():
 @app.post("/api/sources/{source_id}/status", dependencies=[Depends(require_admin), Depends(csrf)])
 def source_status(source_id: int, body: SourceChange):
     try:
-        return {"item": storage.change_source(source_id, body.enabled)}
+        return {"item": storage.change_source(source_id, body.enabled, body.details)}
     except KeyError:
         raise HTTPException(404, "Источник не найден")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 @app.post("/api/sources/order", dependencies=[Depends(require_admin), Depends(csrf)])
 def source_order(body: SourceOrder):
@@ -144,7 +149,7 @@ def source_order(body: SourceOrder):
 @app.post("/api/sources/{source_id}/config", dependencies=[Depends(require_admin), Depends(csrf)])
 def source_config(source_id: int, body: SourceConfig):
     try:
-        return {"item": storage.configure_source(source_id, body.topics, body.authors)}
+        return {"item": storage.configure_source(source_id, body.topics, body.authors, body.url, body.details)}
     except KeyError:
         raise HTTPException(404, "Источник не найден")
     except ValueError as exc:

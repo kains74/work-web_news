@@ -43,7 +43,7 @@
 @media(max-width:360px){.menu-toggle{padding:7px 10px}.nav>.brand{letter-spacing:.05em}.controls button,.controls .play{width:44px;height:44px}.favorites-label{justify-self:start}}
 
 /* MVP 0.5: channel, topic, author and ordered priorities */
-.sources-content{max-width:1120px}
+.sources-content{max-width:1280px}
 .source-table-wrap{margin-top:18px;max-width:100%;overflow-wrap:anywhere}
 .source-table{table-layout:auto;width:100%}
 .source-table th,.source-table td{padding:12px 9px;vertical-align:top}
@@ -81,7 +81,7 @@
 .news-attribution span{max-width:100%;min-width:0}
 .news-attribution strong{font-weight:650;color:#526587}
 .modal-attribution{justify-content:flex-start;margin:0;font-size:13px}
-@media(max-width:850px){
+@media(max-width:1050px){
   .source-table,.source-table tbody,.source-table tr,.source-table td{display:block;width:100%}
   .source-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .source-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px;border:1px solid #e0e5ee;border-radius:10px;padding:11px;margin-bottom:10px}
@@ -103,3 +103,15 @@
   .ordered-add{flex-wrap:wrap}.ordered-add input{min-width:100px}
   .source-table .switch{min-width:0}
 }
+
+/* MVP 0.5.2: resource addresses and admin-only disable reasons */
+.source-link{color:#365cc5;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}
+.source-link:hover{color:#24449f}
+.source-legacy-name{display:block;margin-top:5px;font-size:11px;color:#68758a;overflow-wrap:anywhere}
+.source-details{min-width:0;font-size:13px;line-height:1.5}
+.source-details-text{display:block;white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto}
+.source-edit textarea,.disable-source-form textarea{width:100%;min-width:0;min-height:88px;resize:vertical;border:1px solid #ccd5e2;border-radius:8px;background:#fff;padding:10px;font:16px/1.5 system-ui}
+.disable-source-form .muted{margin:0}
+.disable-source-form .withdraw-button{min-height:44px}
+@media(min-width:1051px){.source-table .source-name{min-width:160px;max-width:245px}.source-table .source-details{min-width:140px;max-width:230px}}
+@media(max-width:1050px){.source-table .source-details{grid-column:1/-1}.source-details-text{max-height:none}.source-table .source-name{max-width:100%}}

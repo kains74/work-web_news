@@ -21,7 +21,7 @@ export const api = {
   news: (date: string, all: boolean, sort: NewsSort = 'source') => request<{date: string; items: News[]; favorite_ids: number[]}>('/news?' + new URLSearchParams({date, include_unpublished: String(all), sort})),
   sources: () => request<{items: Source[]}>('/sources'),
   moderate: (id: number, date: string, operation: Operation, csrf: string) => request<{item: News}>('/news/' + id + '/status', {date, operation}, csrf),
-  toggleSource: (id: number, enabled: boolean, csrf: string) => request<{item: Source}>('/sources/' + id + '/status', {enabled}, csrf),
+  toggleSource: (id: number, enabled: boolean, csrf: string, details?: string) => request<{item: Source}>('/sources/' + id + '/status', {enabled, ...(details === undefined ? {} : {details})}, csrf),
   configureSource: (id:number, body:SourceConfig, csrf:string) => request<{item:Source}>('/sources/'+id+'/config',body,csrf),
   reorderSources: (ids:number[], csrf:string) => request<{items:Source[]}>('/sources/order',{ids},csrf),
   users: () => request<{items:Account[]}>('/users'),

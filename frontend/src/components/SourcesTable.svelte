@@ -1,12 +1,15 @@
 <script lang="ts">
   import type { Source, SourceConfig } from '../types';
   import OrderedLabels from './OrderedLabels.svelte';
+  import SourceLink from './SourceLink.svelte';
   export let sources:Source[]=[];
   export let busy=false;
-  export let onToggle:(source:Source)=>void;
+  export let onToggle:(source:Source,details?:string)=>Promise<boolean>;
   export let onReorder:(ids:number[])=>Promise<boolean>;
   export let onConfigure:(id:number,body:SourceConfig)=>Promise<boolean>;
-  let editing:Source|null=null, topics:string[]=[], authors:string[]=[];
+  let editing:Source|null=null, topics:string[]=[], authors:string[]=[], url='', details='';
+  let disabling:Source|null=null, disableReason='';
+  $: formOpen=!!editing||!!disabling;
   let globalTopics:string[]=[];
   function collectTopics(rows:Source[]){
     const seen=new Set<string>();const list:string[]=[];
@@ -14,8 +17,23 @@
     return list;
   }
   $: globalTopics=collectTopics(sources);
-  function open(source:Source){editing=source;topics=[...source.topics];authors=[...source.authors];}
-  async function save(){if(editing&&await onConfigure(editing.id,{topics,authors}))editing=null;}
+  function open(source:Source){
+    editing=source;topics=[...source.topics];authors=[...source.authors];
+    url=source.url||'';details=source.details||'';
+  }
+  async function save(){
+    if(editing&&await onConfigure(editing.id,{topics,authors,url:url.trim(),details:details.trim()}))editing=null;
+  }
+  function toggle(source:Source){
+    if(busy||formOpen)return;
+    if(source.enabled){disabling=source;disableReason='';}
+    else void onToggle(source);
+  }
+  async function confirmDisable(){
+    if(disabling&&disableReason.trim()&&await onToggle(disabling,disableReason.trim())){
+      disabling=null;disableReason='';
+    }
+  }
   function move(index:number,delta:number){
     const target=index+delta;if(target<0||target>=sources.length)return;
     const ids=sources.map(s=>s.id);[ids[index],ids[target]]=[ids[target],ids[index]];
@@ -27,34 +45,45 @@
   {#if editing}
     <form class="user-form source-edit" on:submit|preventDefault={save}>
       <h2>Настройка: {editing.name}</h2>
+      <label>URL ресурса<input type="url" maxlength="2048" placeholder="https://example.org/news" bind:value={url} disabled={busy}><small>Ссылка на сайт, канал или RSS-ленту. Если адрес неизвестен, оставьте поле пустым.</small></label>
+      <label>Подробнее<textarea rows="3" maxlength="2000" bind:value={details} required={!editing.enabled} disabled={busy} placeholder="Причина отключения источника"></textarea><small>{editing.enabled?'Последняя причина отключения или комментарий администратора.':'Укажите причину, по которой источник отключён.'}</small></label>
       <div class="source-fields">
         {#key editing.id}
           <OrderedLabels label="Тематики" values={topics} disabled={busy} onChange={v=>topics=v}/>
           <OrderedLabels label="Авторы" values={authors} disabled={busy} onChange={v=>authors=v}/>
         {/key}
       </div>
-      <div class="actions"><button class="primary" type="submit" disabled={busy}>Сохранить</button><button type="button" disabled={busy} on:click={()=>editing=null}>Отмена</button></div>
+      <div class="actions"><button class="primary" type="submit" disabled={busy||(!editing.enabled&&!details.trim())}>Сохранить</button><button type="button" disabled={busy} on:click={()=>editing=null}>Отмена</button></div>
+    </form>
+  {/if}
+  {#if disabling}
+    <form class="user-form disable-source-form" on:submit|preventDefault={confirmDisable}>
+      <h2>Отключение источника</h2>
+      <p class="muted"><SourceLink name={disabling.name} url={disabling.url}/></p>
+      <label>Подробнее — причина отключения<textarea rows="4" required maxlength="2000" bind:value={disableReason} disabled={busy} placeholder="Например: источник перестал публиковать актуальные новости"></textarea><small>{disableReason.length}/2000 символов. Причина обязательна.</small></label>
+      <div class="actions"><button class="withdraw-button" type="submit" disabled={busy||!disableReason.trim()}>Отключить источник</button><button type="button" disabled={busy} on:click={()=>{disabling=null;disableReason='';}}>Отмена</button></div>
     </form>
   {/if}
   <div class="source-table-wrap">
-    <table class="source-table"><thead><tr><th>Приоритет</th><th>Источник / канал</th><th>Тематики</th><th>Авторы</th><th>Статус</th><th>Настройка</th></tr></thead>
+    <table class="source-table"><thead><tr><th>Приоритет</th><th>Источник / URL</th><th>Тематики</th><th>Авторы</th><th>Статус</th><th>Подробнее</th><th>Настройка</th></tr></thead>
     <tbody>{#each sources as source,i (source.id)}
       <tr>
         <td class="source-priority"><span class="mobile-label">Приоритет</span><strong>{source.priority}</strong><div class="priority-controls">
-          <button type="button" disabled={busy||!!editing||i===0} aria-label={'Выше: '+source.name} title="Выше" on:click={()=>move(i,-1)}>↑</button>
-          <button type="button" disabled={busy||!!editing||i===sources.length-1} aria-label={'Ниже: '+source.name} title="Ниже" on:click={()=>move(i,1)}>↓</button>
+          <button type="button" disabled={busy||formOpen||i===0} aria-label={'Выше: '+source.name} title="Выше" on:click={()=>move(i,-1)}>↑</button>
+          <button type="button" disabled={busy||formOpen||i===sources.length-1} aria-label={'Ниже: '+source.name} title="Ниже" on:click={()=>move(i,1)}>↓</button>
         </div></td>
-        <td class="source-name"><span class="mobile-label">Источник / канал</span><strong>{source.name}</strong></td>
+        <td class="source-name"><span class="mobile-label">Источник / URL</span><strong><SourceLink name={source.name} url={source.url}/></strong>{#if source.url&&source.url!==source.name}<small class="source-legacy-name">{source.name}</small>{:else if !source.url}<small class="source-legacy-name">URL не задан</small>{/if}</td>
         <td><span class="mobile-label">Тематики</span><ol class="priority-preview">{#each source.topics as topic}<li>{topic}</li>{:else}<li class="muted">Не настроено</li>{/each}</ol></td>
         <td><span class="mobile-label">Авторы</span><ol class="priority-preview">{#each source.authors as author}<li>{author}</li>{:else}<li class="muted">Не настроено</li>{/each}</ol></td>
-        <td><span class="mobile-label">Статус</span><button type="button" role="switch" aria-checked={source.enabled} class="switch" class:on={source.enabled} disabled={busy||!!editing} on:click={()=>onToggle(source)}>{source.enabled?'Включён':'Выключен'}</button></td>
-        <td><button type="button" disabled={busy||!!editing} on:click={()=>open(source)}>Изменить</button></td>
+        <td><span class="mobile-label">Статус</span><button type="button" role="switch" aria-checked={source.enabled} class="switch" class:on={source.enabled} disabled={busy||formOpen} on:click={()=>toggle(source)}>{source.enabled?'Включён':'Выключен'}</button></td>
+        <td class="source-details"><span class="mobile-label">Подробнее</span>{#if source.details}<span class="source-details-text">{source.details}</span>{:else}<span class="muted">{source.enabled?'—':'Причина не указана'}</span>{/if}</td>
+        <td><button type="button" disabled={busy||formOpen} on:click={()=>open(source)}>Изменить</button></td>
       </tr>
-    {:else}<tr><td colspan="6">Нет источников</td></tr>{/each}</tbody></table>
+    {:else}<tr><td colspan="7">Нет источников</td></tr>{/each}</tbody></table>
   </div>
   <div class="topic-overview"><strong>Общий порядок тематик для сортировки «По тематикам»</strong>
     <small>Формируется по порядку источников и их списков тем. Повторяющиеся темы объединяются.</small>
     <ol class="global-topics">{#each globalTopics as topic}<li>{topic}</li>{:else}<li class="muted">Тематики не настроены</li>{/each}</ol>
   </div>
-  <p class="muted">Настройки применяются при следующей загрузке ленты. Отключение источника не скрывает уже опубликованные новости. Списки задают приоритет, а не фильтры.</p>
+  <p class="muted">Настройки применяются при следующей загрузке ленты. Для отключения обязательна причина в поле «Подробнее». При повторном включении последняя причина сохраняется. Отключение источника не скрывает уже опубликованные новости. Списки задают приоритет, а не фильтры.</p>
 </section>

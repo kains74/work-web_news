@@ -17,11 +17,11 @@ export interface UpdateStatus {
 export const roleLabels:Record<Role,string>={User:'Пользователь',Admin:'Администратор',ServerAdmin:'Администратор сервера'};
 export interface News {
   id: number; date: string; title: string; source: string; time: string;
-  source_id: number | null; topic: string | null; author: string | null;
+  source_id: number | null; source_url: string | null; topic: string | null; author: string | null;
   text: string; audio_url: string | null; status: NewsStatus; published_at: string | null;
 }
-export interface Source { id: number; name: string; enabled: boolean; priority: number; topics: string[]; authors: string[] }
-export interface SourceConfig { topics: string[]; authors: string[] }
+export interface Source { id: number; name: string; url: string | null; details: string; enabled: boolean; priority: number; topics: string[]; authors: string[] }
+export interface SourceConfig { topics: string[]; authors: string[]; url?: string; details?: string }
 export const statusLabels: Record<NewsStatus, string> = {
   pending: 'На согласовании', published: 'Опубликована', withdrawn: 'Снята с публикации'
 };

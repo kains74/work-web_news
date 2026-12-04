@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 
 DATA_DIR = Path(os.environ.get("NEWS_DATA_DIR", "/var/lib/news"))
 NEWS_TZ = ZoneInfo(os.environ.get("NEWS_TIMEZONE", "Asia/Yekaterinburg"))
@@ -149,9 +150,47 @@ def validate_labels(values):
         result.append(value)
     return result
 
+def validate_source_url(value):
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > 2048 or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value) or "\\" in value:
+        raise ValueError("Укажите корректный URL ресурса (http:// или https://)")
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+        port = parts.port
+        if (parts.scheme.lower() not in ("http", "https") or not host or
+                parts.username is not None or parts.password is not None or
+                any(c in host for c in "%/\\?#@") or parts.netloc.endswith(":") or
+                (port is not None and port == 0)):
+            raise ValueError()
+    except ValueError:
+        raise ValueError("Укажите корректный URL ресурса (http:// или https://)") from None
+    return value
+
+def safe_source_url(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        return validate_source_url(value)
+    except ValueError:
+        return None
+
+def validate_source_details(value):
+    value = value.strip()
+    if len(value) > 2000:
+        raise ValueError("Поле «Подробнее» не должно превышать 2000 символов")
+    return value
+
 def normalize_sources(rows):
     for i, row in enumerate(rows):
         row["priority"] = i + 1
+        if "url" not in row:
+            row["url"] = safe_source_url(row["name"])
+        else:
+            row["url"] = safe_source_url(row["url"])
+        row.setdefault("details", "")
         if "topics" not in row:
             row["topics"] = list(DEMO_TOPICS.get(row["name"], []))
         if "authors" not in row:
@@ -168,23 +207,36 @@ def get_sources():
     with locked("sources") as path:
         return read_sources(path)
 
-def change_source(source_id, enabled):
+def change_source(source_id, enabled, details=None):
     with locked("sources") as path:
         rows = read_sources(path)
         row = next((s for s in rows if s["id"] == source_id), None)
         if row is None:
             raise KeyError(source_id)
+        if not enabled:
+            reason = validate_source_details(details or "")
+            if not reason:
+                raise ValueError("Укажите причину отключения в поле «Подробнее»")
+            row["details"] = reason
+        # Re-enabling deliberately preserves the last reason.
         row["enabled"] = enabled
         atomic_write(path, rows)
         return row
 
-def configure_source(source_id, topics, authors):
+def configure_source(source_id, topics, authors, url=None, details=None):
     topics, authors = validate_labels(topics), validate_labels(authors)
     with locked("sources") as path:
         rows = read_sources(path)
         row = next((s for s in rows if s["id"] == source_id), None)
         if row is None:
             raise KeyError(source_id)
+        if url is not None:
+            row["url"] = validate_source_url(url)
+        if details is not None:
+            reason = validate_source_details(details)
+            if not row["enabled"] and not reason:
+                raise ValueError("Укажите причину отключения в поле «Подробнее»")
+            row["details"] = reason
         row.update(topics=topics, authors=authors)
         atomic_write(path, rows)
         return row
@@ -203,7 +255,11 @@ def source_for(news, sources):
     source_id = news.get("source_id")
     if source_id is not None:
         return next((s for s in sources if s["id"] == source_id), None)
-    return next((s for s in sources if normalized(s["name"]) == normalized(news.get("source"))), None)
+    by_name = next((s for s in sources if normalized(s["name"]) == normalized(news.get("source"))), None)
+    if by_name:
+        return by_name
+    url = safe_source_url(news.get("source_url")) or safe_source_url(news.get("source"))
+    return next((s for s in sources if url and s["url"] == url), None)
 
 def enrich_news(news, sources):
     row = dict(news)
@@ -211,8 +267,10 @@ def enrich_news(news, sources):
     if source:
         row["source_id"] = source["id"]
         row["source"] = source["name"]
+        row["source_url"] = source["url"]
     else:
         row.setdefault("source_id", None)
+        row["source_url"] = safe_source_url(row.get("source_url")) or safe_source_url(row.get("source"))
     # Only the known synthetic fixtures get synthetic author/topic metadata.
     # Do not infer attribution for real articles, and never overwrite provided fields.
     demo_topic = DEMO_ARTICLES.get(row.get("title"))

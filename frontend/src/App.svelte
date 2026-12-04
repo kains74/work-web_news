@@ -97,11 +97,16 @@
     catch(e){if(seq===revision){if(e instanceof ApiError&&e.status===409){await load('manage',day,'none');error=message(e);}else await handleError(e);}}
     finally{busy=false;}
   }
-  async function toggleSource(source:Source){
-    if(busy||!session||!canAdmin())return;busy=true;error='';
-    const seq=revision;
-    try{const result=await api.toggleSource(source.id,!source.enabled,session.csrf);if(seq===revision)sources=sources.map(s=>s.id===result.item.id?result.item:s);}
-    catch(e){if(seq===revision)await handleError(e);}
+  async function toggleSource(source:Source,details?:string){
+    if(busy||!session||!canAdmin())return false;
+    busy=true;error='';notice='';const seq=revision;
+    try{
+      const result=await api.toggleSource(source.id,!source.enabled,session.csrf,details);
+      if(seq!==revision)return false;
+      sources=sources.map(s=>s.id===result.item.id?result.item:s);
+      notice=result.item.enabled?'Источник включён.':'Источник отключён. Причина сохранена.';
+      return true;
+    }catch(e){if(seq===revision)await handleError(e);return false;}
     finally{busy=false;}
   }
   async function configureSource(id:number,body:SourceConfig){
@@ -110,7 +115,7 @@
     try{
       const result=await api.configureSource(id,body,session.csrf);
       if(seq!==revision)return false;
-      sources=sources.map(s=>s.id===id?result.item:s);notice='Тематики и авторы сохранены.';return true;
+      sources=sources.map(s=>s.id===id?result.item:s);notice='Настройки источника сохранены.';return true;
     }catch(e){if(seq===revision)await handleError(e);return false;}
     finally{busy=false;}
   }

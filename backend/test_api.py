@@ -46,7 +46,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.admin.post(route, json={"date": day, "operation": "withdraw"}, headers=h).status_code, 200)
         self.assertNotIn(pending["id"], [n["id"] for n in self.user.get("/api/news", params={"date": day}).json()["items"]])
         self.assertEqual(self.user.get("/api/news", params={"date": "2000-01-01"}).json()["items"], [])
-        self.assertEqual(self.admin.post("/api/sources/1/status", json={"enabled": False}, headers=h).status_code, 200)
+        self.assertEqual(self.admin.post("/api/sources/1/status", json={"enabled": False, "details": "Тестовое отключение"}, headers=h).status_code, 200)
         self.assertFalse(self.admin.get("/api/sources").json()["items"][0]["enabled"])
         self.assertEqual(self.admin.post("/api/logout", json={}, headers=h).status_code, 200)
         self.assertEqual(self.admin.get("/api/sources").status_code, 401)
@@ -125,5 +125,55 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([n["id"] for n in self.user.get("/api/favorites?sort=topic").json()["items"]],[4,1,3])
         self.assertEqual([s["id"] for s in storage.get_sources()],[2,1])
         self.assertFalse(storage.get_sources()[0]["enabled"])
+    def test_source_url_and_disable_details(self):
+        a = self.login(self.admin, "Admin", "test-admin")
+        u = self.login(self.user, "User", "test-user")
+        ah, uh = {"X-CSRF-Token": a["csrf"]}, {"X-CSRF-Token": u["csrf"]}
+        with storage.locked("sources") as path:
+            storage.atomic_write(path, [
+                {"id":1,"name":"Технологии","enabled":True},
+                {"id":2,"name":"https://example.org/science","enabled":False},
+            ])
+        old = self.admin.get("/api/sources").json()["items"]
+        self.assertIsNone(old[0]["url"])
+        self.assertEqual(old[1]["url"], "https://example.org/science")
+        self.assertEqual(old[1]["details"], "")
+        self.assertFalse(old[1]["enabled"])
+        config = {"topics":["Медицина"],"authors":["Автор"],"url":"https://example.org/news"}
+        route = "/api/sources/1/config"
+        self.assertEqual(self.user.post(route,json=config,headers=uh).status_code,403)
+        self.assertEqual(self.admin.post(route,json=config).status_code,403)
+        for bad in ("javascript:alert(1)", "ftp://example.org", "https://user:pass@example.org", "https://", "https://example.org:99999", "https://exa mple.org"):
+            self.assertEqual(self.admin.post(route,json={**config,"url":bad},headers=ah).status_code,400)
+        saved = self.admin.post(route,json=config,headers=ah)
+        self.assertEqual(saved.status_code,200)
+        self.assertEqual(saved.json()["item"]["url"],config["url"])
+        status = "/api/sources/1/status"
+        for body in ({"enabled":False},{"enabled":False,"details":"   "},{"enabled":False,"details":None}):
+            self.assertEqual(self.admin.post(status,json=body,headers=ah).status_code,400)
+        self.assertTrue(self.admin.get("/api/sources").json()["items"][0]["enabled"])
+        reason = "Временно отключён: нет актуальных новостей"
+        self.assertEqual(self.user.post(status,json={"enabled":False,"details":reason},headers=uh).status_code,403)
+        self.assertEqual(self.admin.post(status,json={"enabled":False,"details":reason},headers=ah).status_code,200)
+        disabled = self.admin.get("/api/sources").json()["items"][0]
+        self.assertFalse(disabled["enabled"])
+        self.assertEqual(disabled["details"],reason)
+        self.assertEqual(disabled["priority"],1)
+        self.assertEqual(disabled["topics"],config["topics"])
+        self.assertEqual(self.admin.post(route,json={**config,"details":""},headers=ah).status_code,400)
+        # Disabling a source must not hide published news or expose private reasons.
+        items = self.user.get("/api/news",params={"date":a["today"]}).json()["items"]
+        articles = [n for n in items if n["source_id"]==1]
+        self.assertTrue(articles)
+        self.assertTrue(all(n["source_url"]==config["url"] and "details" not in n for n in articles))
+        self.assertEqual(self.admin.post(status,json={"enabled":True},headers=ah).status_code,200)
+        enabled = self.admin.get("/api/sources").json()["items"][0]
+        self.assertTrue(enabled["enabled"])
+        self.assertEqual(enabled["details"],reason)
+        self.assertEqual(self.admin.post(route,json={"topics":[],"authors":[]},headers=ah).status_code,200)
+        self.assertEqual(storage.get_sources()[0]["url"],config["url"])
+        self.assertEqual(storage.get_sources()[0]["details"],reason)
+        self.assertEqual(self.admin.post(route,json={**config,"url":""},headers=ah).status_code,200)
+        self.assertIsNone(storage.get_sources()[0]["url"])
 if __name__ == "__main__":
     unittest.main()
