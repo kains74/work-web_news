@@ -17,7 +17,13 @@
   export let onModerate:(news:News,operation:Operation)=>void;
 </script>
 <article class="news" class:current>
-  <div class="meta">{#if showDate}{news.date.split('-').reverse().join('.')} <span>·</span> {/if}{news.time}{#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{:else}<button class="favorite-star" class:selected={favorite} disabled={busy} aria-label={favorite?'Убрать из избранного':'Добавить в избранное'} aria-pressed={favorite} title={favorite?'Убрать из избранного':'Добавить в избранное'} on:click={()=>onFavorite(news)}>{favorite?'★':'☆'}</button>{/if}</div>
+  <div class="meta">
+    <span class="source-heading"><span class="source-mark" aria-hidden="true">{(news.source||'Н').trim().slice(0,1).toUpperCase()}</span>
+      {#if news.source_url&&news.source!==news.source_url}{news.source} · {/if}<SourceLink name={news.source} url={news.source_url}/>
+    </span>
+    <span class="topic-heading">{news.topic||'Без тематики'}</span>
+    {#if manage}<span class="news-status {news.status}">{statusLabels[news.status]}</span>{:else}<button class="favorite-star" class:selected={favorite} disabled={busy} aria-label={favorite?'Убрать из избранного':'Добавить в избранное'} aria-pressed={favorite} title={favorite?'Убрать из избранного':'Добавить в избранное'} on:click={()=>onFavorite(news)}>{favorite?'★':'☆'}</button>{/if}
+  </div>
   <button class="headline" on:click={()=>onOpen(news)}>{news.title}</button>
   <button class="excerpt" on:click={()=>onOpen(news)}>{news.text}</button>
   <div class="news-footer"><div class="actions">
@@ -31,9 +37,9 @@
     {/if}
   </div>
     <div class="news-attribution" aria-label="Источник, тематика и автор">
-      <span><strong>Источник:</strong> {#if news.source_url&&news.source!==news.source_url}{news.source} · {/if}<SourceLink name={news.source} url={news.source_url}/></span>
-      <span><strong>Тематика:</strong> {news.topic||'Не указана'}</span>
+      <span>{#if showDate}{news.date.split('-').reverse().join('.')} · {/if}{news.time}</span>
       <span><strong>Автор:</strong> {news.author||'Не указан'}</span>
     </div>
   </div>
 </article>
+
